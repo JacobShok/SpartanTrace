@@ -7,7 +7,7 @@ export interface HealthCheck { name: string; ok: boolean; detail: string; status
 export interface HealthReport { projectUrl: string; ready: boolean; checks: HealthCheck[] }
 
 // This probe never supplies real credentials or writes application records.
-export async function checkSupabase(url: string, key: string, origin = 'http://localhost:5173', requestFetch: typeof fetch = fetch): Promise<HealthReport> {
+export async function checkSupabase(url: string, key: string, _origin = 'http://localhost:5173', requestFetch: typeof fetch = fetch): Promise<HealthReport> {
   const config = parseSupabaseConfig(url, key);
   const checks: HealthCheck[] = [];
   if (!config.isConfigured) return { projectUrl: config.url, ready: false, checks: [{ name: 'Configuration', ok: false, detail: 'Set a valid VITE_SUPABASE_URL and public VITE_SUPABASE_ANON_KEY.' }] };
@@ -22,28 +22,17 @@ export async function checkSupabase(url: string, key: string, origin = 'http://l
   };
   await run('Database schema', async () => {
     const { response, body } = await probe('/rest/v1/rpc/app_version');
-    return { ok: response.ok && body === 2, status: response.status, detail: response.ok && body === 2 ? 'Workflow schema version 2 is installed.' : 'Apply supabase/schema.sql, or the upgrade migration for an existing installation.' };
+    return { ok: response.ok && body === 3, status: response.status, detail: response.ok && body === 3 ? 'Workflow schema version 3 is installed.' : 'Apply supabase/schema.sql, or supabase/migrations/202611260001_google_oauth_sessions.sql for an existing v2 installation.' };
   });
   await run('Public listings', async () => {
     const { response } = await probe('/rest/v1/listings?select=id&limit=0');
     return { ok: response.ok, status: response.status, detail: response.ok ? 'The public key can read the listing projection.' : 'Check the public key, listing schema, and row-level security grants.' };
   });
-  await run('Email authentication', async () => {
+  await run('Google authentication', async () => {
     const { response, body } = await probe('/auth/v1/settings');
-    const settings = body as { external?: { email?: boolean }; disable_signup?: boolean; mailer_autoconfirm?: boolean } | null;
-    const ok = response.ok && settings?.external?.email === true && settings?.disable_signup === false && settings?.mailer_autoconfirm === false;
-    return { ok, status: response.status, detail: ok ? 'Email registration and email confirmation are enabled.' : 'Enable Email, allow signups, and require email confirmation in Supabase Auth.' };
-  });
-  await run('Login function and browser origin', async () => {
-    const { response, body } = await probe('/functions/v1/login', { method: 'POST', headers: { Origin: origin }, body: JSON.stringify({ email: '', password: '' }) });
-    const result = body as { error?: string } | null;
-    const ok = response.status === 400 && result?.error === 'Enter your SJSU email and password.' && response.headers.get('Access-Control-Allow-Origin') === origin;
-    const detail = ok ? `The login function is deployed and allows ${origin}.`
-      : response.status === 404 ? 'Deploy the login Edge Function with JWT verification disabled.'
-      : response.status === 403 ? `Add ${origin} to the APP_ORIGINS function secret.`
-      : response.status === 503 ? 'Check the login function environment variables and deployment.'
-      : 'Check the login function deployment, response, and allowed browser origins.';
-    return { ok, status: response.status, detail };
+    const settings = body as { external?: { google?: boolean }; disable_signup?: boolean } | null;
+    const ok = response.ok && settings?.external?.google === true && settings?.disable_signup === false;
+    return { ok, status: response.status, detail: ok ? 'Google OAuth sign-in is enabled.' : 'Enable the Google provider and allow OAuth signups in Supabase Auth.' };
   });
   return { projectUrl: config.url, ready: checks.every((check) => check.ok), checks };
 }
@@ -57,7 +46,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1
     const report = await checkSupabase(env.VITE_SUPABASE_URL || '', env.VITE_SUPABASE_ANON_KEY || '', origin);
     console.log(`Supabase project: ${report.projectUrl || '(not configured)'}`);
     for (const check of report.checks) console.log(`${check.ok ? 'PASS' : 'PENDING'} ${check.name}: ${check.detail}${check.status ? ` (HTTP ${check.status})` : ''}`);
-    console.log('Email delivery, authenticated writes, and role isolation still require hosted account tests.');
+    console.log('Google/Okta SSO redirect, authenticated writes, and role isolation require live browser verification.');
     process.exitCode = report.ready ? 0 : 1;
   } catch (error) { console.error(error instanceof Error ? error.message : 'Could not inspect Supabase.'); process.exitCode = 1; }
 }

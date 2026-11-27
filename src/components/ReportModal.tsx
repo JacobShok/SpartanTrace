@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, AlertTriangle, Send } from 'lucide-react';
+import { X, AlertTriangle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { dbService } from '../services/db';
 
@@ -15,6 +15,7 @@ interface ReportModalProps {
   onSuccess: () => void;
 }
 
+/** Modal allowing authenticated users to report a listing, message, or account for admin review. */
 export const ReportModal: React.FC<ReportModalProps> = ({
   reportData,
   onClose,
@@ -57,8 +58,8 @@ export const ReportModal: React.FC<ReportModalProps> = ({
       alert('Report submitted for administrator review.');
       onSuccess();
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to submit report');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to submit report');
     } finally {
       setIsSubmitting(false);
     }
@@ -67,13 +68,10 @@ export const ReportModal: React.FC<ReportModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div className="relative bg-white rounded-3xl max-w-sm w-full shadow-2xl border border-neutral-200 overflow-hidden my-auto max-h-[85vh] flex flex-col">
-        {/* Header */}
         <div className="px-6 py-4 border-b border-neutral-100 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-red-500" />
-            <h2 className="text-sm font-bold text-neutral-900">
-              Report Content
-            </h2>
+            <h2 className="text-sm font-bold text-neutral-900">Report Content</h2>
           </div>
           <button
             aria-label="Close dialog"
@@ -84,17 +82,13 @@ export const ReportModal: React.FC<ReportModalProps> = ({
           </button>
         </div>
 
-        {/* Content Snippet */}
         <div className="p-4 bg-neutral-50 text-xs text-neutral-600 border-b border-neutral-100">
           <p className="italic line-clamp-2">"{reportData.contentSnippet}"</p>
         </div>
 
-        {/* Form */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div>
-            <label className="block text-xs font-semibold text-neutral-700 mb-1">
-              Reason
-            </label>
+            <label className="block text-xs font-semibold text-neutral-700 mb-1">Reason</label>
             <textarea
               aria-label="Reason"
               rows={3}

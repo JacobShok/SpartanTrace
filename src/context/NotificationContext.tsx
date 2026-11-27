@@ -14,11 +14,14 @@ interface NotificationContextType {
 
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
 
+/** Polls and manages in-app notifications for claims, messages, alerts, and moderation. */
 export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
   const [error, setError] = useState('');
-  const userId = useRef(user?.id); userId.current = user?.id;
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+
+  const userId = useRef(user?.id);
+  userId.current = user?.id;
 
   const refreshNotifications = useCallback(async () => {
     if (!user) {
@@ -26,15 +29,22 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
       return;
     }
     try {
-      const notifs = await dbService.getNotifications(user.id);
-      if (userId.current === user.id) { setNotifications(notifs); setError(''); }
-    } catch (error) { if (userId.current === user.id) setError(error instanceof Error ? error.message : 'Could not load notifications.'); }
+      const items = await dbService.getNotifications(user.id);
+      if (userId.current === user.id) {
+        setNotifications(items);
+        setError('');
+      }
+    } catch (err) {
+      if (userId.current === user.id) {
+        setError(err instanceof Error ? err.message : 'Could not load notifications.');
+      }
+    }
   }, [user]);
 
   useEffect(() => {
     setNotifications([]);
-    refreshNotifications();
-    const interval = setInterval(refreshNotifications, 6000);
+    void refreshNotifications();
+    const interval = setInterval(() => void refreshNotifications(), 6000);
     return () => clearInterval(interval);
   }, [refreshNotifications]);
 

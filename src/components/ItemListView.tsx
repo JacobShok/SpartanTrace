@@ -1,7 +1,7 @@
 import React from 'react';
-import { MapPin, Clock, Tag, ExternalLink } from 'lucide-react';
+import { MapPin, Tag, ExternalLink } from 'lucide-react';
 import { Listing } from '../types';
-import { formatDate, formatRelativeTime, getCampusPlaceholderImage } from '../utils/formatters';
+import { formatDate, formatRelativeTime, getCampusPlaceholderImage, getListingStatusStyle } from '../utils/formatters';
 
 interface ItemListViewProps {
   listings: Listing[];
@@ -9,46 +9,12 @@ interface ItemListViewProps {
   currentUserId?: string;
 }
 
+/** Table/ledger view for scanning found-item listings across campus. */
 export const ItemListView: React.FC<ItemListViewProps> = ({
   listings,
   onSelectListing,
   currentUserId,
 }) => {
-  const getStatusBadge = (status: Listing['status']) => {
-    switch (status) {
-      case 'Available':
-        return {
-          bg: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-          dot: 'bg-emerald-500',
-          label: 'Available',
-        };
-      case 'Pending':
-        return {
-          bg: 'bg-amber-50 text-amber-700 border-amber-200',
-          dot: 'bg-amber-500',
-          label: 'In Review',
-        };
-      case 'Claimed':
-        return {
-          bg: 'bg-blue-50 text-blue-700 border-blue-200',
-          dot: 'bg-blue-500',
-          label: 'Claimed',
-        };
-      case 'Returned':
-        return {
-          bg: 'bg-neutral-100 text-neutral-600 border-neutral-200',
-          dot: 'bg-neutral-400',
-          label: 'Returned',
-        };
-      default:
-        return {
-          bg: 'bg-neutral-100 text-neutral-600 border-neutral-200',
-          dot: 'bg-neutral-400',
-          label: status,
-        };
-    }
-  };
-
   return (
     <div className="bg-white rounded-2xl border border-neutral-200/90 overflow-hidden shadow-xs">
       <div className="overflow-x-auto">
@@ -65,7 +31,7 @@ export const ItemListView: React.FC<ItemListViewProps> = ({
           </thead>
           <tbody className="divide-y divide-neutral-100">
             {listings.map((item) => {
-              const status = getStatusBadge(item.status);
+              const status = getListingStatusStyle(item.status);
               const isOwner = currentUserId && item.finderId === currentUserId;
 
               return (
@@ -74,7 +40,6 @@ export const ItemListView: React.FC<ItemListViewProps> = ({
                   onClick={() => onSelectListing(item)}
                   className="hover:bg-neutral-50/90 cursor-pointer transition-colors group"
                 >
-                  {/* Item Details */}
                   <td className="py-3.5 px-4">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-xl bg-neutral-100 overflow-hidden shrink-0 border border-neutral-200">
@@ -105,7 +70,6 @@ export const ItemListView: React.FC<ItemListViewProps> = ({
                     </div>
                   </td>
 
-                  {/* Category */}
                   <td className="py-3.5 px-4">
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neutral-700 bg-neutral-100 px-2 py-0.5 rounded-md">
                       <Tag className="w-3 h-3 text-neutral-400" />
@@ -113,7 +77,6 @@ export const ItemListView: React.FC<ItemListViewProps> = ({
                     </span>
                   </td>
 
-                  {/* Location */}
                   <td className="py-3.5 px-4">
                     <div className="flex items-center gap-1.5 text-neutral-700 font-medium">
                       <MapPin className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
@@ -121,7 +84,6 @@ export const ItemListView: React.FC<ItemListViewProps> = ({
                     </div>
                   </td>
 
-                  {/* Date */}
                   <td className="py-3.5 px-4 text-neutral-600 whitespace-nowrap">
                     <div>{formatDate(item.dateFound)}</div>
                     <div className="text-[10px] text-neutral-400 mt-0.5">
@@ -129,7 +91,6 @@ export const ItemListView: React.FC<ItemListViewProps> = ({
                     </div>
                   </td>
 
-                  {/* Status */}
                   <td className="py-3.5 px-4 whitespace-nowrap">
                     <span
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border ${status.bg}`}
@@ -139,7 +100,6 @@ export const ItemListView: React.FC<ItemListViewProps> = ({
                     </span>
                   </td>
 
-                  {/* Action */}
                   <td className="py-3.5 px-4 text-right whitespace-nowrap">
                     <button
                       type="button"

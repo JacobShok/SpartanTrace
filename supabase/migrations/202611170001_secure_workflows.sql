@@ -69,7 +69,7 @@ BEGIN
  END IF;
  IF NEW.email_confirmed_at IS NOT NULL THEN
    INSERT INTO public.profiles(id,email,name)
-   VALUES (NEW.id::text,lower(NEW.email),coalesce(nullif(btrim(NEW.raw_user_meta_data->>'full_name'),''),split_part(NEW.email,'@',1)))
+   VALUES (NEW.id::text,lower(NEW.email),coalesce(nullif(btrim(NEW.raw_user_meta_data->>'full_name'),''),nullif(btrim(NEW.raw_user_meta_data->>'name'),''),split_part(NEW.email,'@',1)))
    ON CONFLICT (id) DO UPDATE SET email=excluded.email;
  END IF;
  RETURN NEW;
@@ -78,68 +78,11 @@ DROP TRIGGER IF EXISTS spartantrace_auth_profile ON auth.users;
 CREATE TRIGGER spartantrace_auth_profile AFTER INSERT OR UPDATE OF email_confirmed_at,email ON auth.users
 FOR EACH ROW EXECUTE FUNCTION private.sync_auth_profile();
 INSERT INTO public.profiles(id,email,name)
-SELECT id::text,lower(email),coalesce(nullif(btrim(raw_user_meta_data->>'full_name'),''),split_part(email,'@',1))
+SELECT id::text,lower(email),coalesce(nullif(btrim(raw_user_meta_data->>'full_name'),''),nullif(btrim(raw_user_meta_data->>'name'),''),split_part(email,'@',1))
 FROM auth.users WHERE email ~* '^[^[:space:]@]+@sjsu[.]edu$' AND email_confirmed_at IS NOT NULL
 ON CONFLICT (id) DO NOTHING;
 
--- The public Auth API verifies passwords; only this server-side gateway can
--- grant an application session. Direct Auth tokens do not bypass app lockout.
-ALTER TABLE private.login_attempts ADD COLUMN IF NOT EXISTS attempt_id text;
-ALTER TABLE private.login_attempts ADD COLUMN IF NOT EXISTS attempt_until timestamptz;
-
-CREATE OR REPLACE FUNCTION public.login_begin(email_address text) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE uid text; a private.login_attempts; ticket text:=gen_random_uuid()::text;
-BEGIN
- SELECT id::text INTO uid FROM auth.users WHERE lower(email)=lower(btrim(email_address)) AND email_confirmed_at IS NOT NULL;
- IF uid IS NULL OR NOT EXISTS(SELECT 1 FROM public.profiles WHERE id=uid AND NOT is_suspended) THEN
-  RETURN jsonb_build_object('error','Invalid credentials, unverified email, or suspended account.');
- END IF;
- INSERT INTO private.login_attempts(user_id) VALUES(uid) ON CONFLICT DO NOTHING;
- SELECT * INTO a FROM private.login_attempts WHERE user_id=uid FOR UPDATE;
- IF a.locked_until>now() THEN RETURN jsonb_build_object('error','Account locked for 15 minutes after five failed attempts.'); END IF;
- IF a.locked_until IS NOT NULL OR a.first_failure<now()-interval '15 minutes' THEN
-  a.failures:=0; a.first_failure:=NULL; a.locked_until:=NULL;
- END IF;
- IF a.attempt_until>now() THEN RETURN jsonb_build_object('error','A sign-in is in progress. Please wait a moment.'); END IF;
- -- Count abandoned attempts as failures when their lease expires.
- IF a.attempt_id IS NOT NULL THEN a.failures:=a.failures+1; a.first_failure:=coalesce(a.first_failure,now()); END IF;
- IF a.failures>=5 THEN
-  UPDATE private.login_attempts SET failures=a.failures,first_failure=a.first_failure,locked_until=now()+interval '15 minutes',attempt_id=NULL,attempt_until=NULL WHERE user_id=uid;
-  RETURN jsonb_build_object('error','Account locked for 15 minutes after five failed attempts.');
- END IF;
- UPDATE private.login_attempts SET failures=a.failures,first_failure=a.first_failure,locked_until=NULL,attempt_id=ticket,attempt_until=now()+interval '60 seconds' WHERE user_id=uid;
- RETURN jsonb_build_object('user_id',uid,'attempt_id',ticket);
-END $$;
-CREATE OR REPLACE FUNCTION public.login_finish(user_id text, attempt text, succeeded boolean, session_id text DEFAULT NULL) RETURNS jsonb
-LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE a private.login_attempts;
-BEGIN
- SELECT * INTO a FROM private.login_attempts x WHERE x.user_id=login_finish.user_id FOR UPDATE;
- IF a.attempt_id IS DISTINCT FROM attempt OR a.attempt_until<now() OR a.user_id IS NULL THEN RAISE EXCEPTION 'Sign-in attempt expired'; END IF;
- IF succeeded THEN
-  IF NOT EXISTS(SELECT 1 FROM auth.sessions s JOIN public.profiles p ON p.id=s.user_id::text
-   WHERE s.id::text=login_finish.session_id AND s.user_id::text=login_finish.user_id AND NOT p.is_suspended AND s.created_at>=a.attempt_until-interval '60 seconds') THEN RAISE EXCEPTION 'Invalid sign-in session'; END IF;
-  INSERT INTO private.app_sessions(session_id,user_id) VALUES(login_finish.session_id,login_finish.user_id);
-  UPDATE private.login_attempts x SET failures=0,first_failure=NULL,locked_until=NULL,attempt_id=NULL,attempt_until=NULL WHERE x.user_id=login_finish.user_id;
-  RETURN '{}'::jsonb;
- END IF;
- UPDATE private.login_attempts x SET failures=a.failures+1,first_failure=coalesce(a.first_failure,now()),
- locked_until=CASE WHEN a.failures+1>=5 THEN now()+interval '15 minutes' ELSE NULL END,attempt_id=NULL,attempt_until=NULL
- WHERE x.user_id=login_finish.user_id;
- RETURN jsonb_build_object('error',CASE WHEN a.failures+1>=5 THEN 'Account locked for 15 minutes after five failed attempts.' ELSE 'Invalid login credentials.' END);
-END $$;
-REVOKE ALL ON FUNCTION public.login_begin(text),public.login_finish(text,text,boolean,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.login_begin(text),public.login_finish(text,text,boolean,text) TO service_role;
-
--- Infrastructure errors release their lease without counting as bad passwords.
-CREATE OR REPLACE FUNCTION public.login_cancel(user_id text, attempt text) RETURNS void
-LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
- UPDATE private.login_attempts x SET attempt_id=NULL,attempt_until=NULL
- WHERE x.user_id=login_cancel.user_id AND x.attempt_id=attempt;
-$$;
-REVOKE ALL ON FUNCTION public.login_cancel(text,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.login_cancel(text,text) TO service_role;
+DROP FUNCTION IF EXISTS public.login_begin(text),public.login_finish(text,text,boolean,text),public.login_cancel(text,text);
 
 CREATE OR REPLACE FUNCTION private.active_user() RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -239,17 +182,34 @@ DECLARE
 BEGIN
  -- A signed-in identity may revoke its own app grant even after expiry or suspension.
  IF action='logout' THEN
-  UPDATE private.app_sessions SET last_activity='epoch'
-  WHERE session_id=auth.jwt()->>'session_id' AND user_id=auth.uid()::text;
+  IF auth.uid() IS NOT NULL AND nullif(auth.jwt()->>'session_id','') IS NOT NULL THEN
+   INSERT INTO private.app_sessions(session_id,user_id,last_activity)
+   VALUES(auth.jwt()->>'session_id',auth.uid()::text,'epoch')
+   ON CONFLICT(session_id) DO UPDATE SET last_activity='epoch';
+  END IF;
   RETURN '{}'::jsonb;
  END IF;
- IF NOT private.active_user() THEN RAISE EXCEPTION 'Sign in with an active, verified SJSU account. Your session may have expired.' USING ERRCODE='42501'; END IF;
- SELECT * INTO STRICT me FROM public.profiles WHERE id=auth.uid()::text;
+ -- Verified @sjsu.edu OAuth sessions initialize their inactivity grant on first session sync.
  IF action='session' THEN
+  SELECT * INTO me FROM public.profiles WHERE id=auth.uid()::text;
+  IF me.id IS NULL OR me.is_suspended OR NOT EXISTS(
+   SELECT 1 FROM auth.users u JOIN auth.sessions s ON s.user_id=u.id
+   WHERE u.id=auth.uid() AND u.email_confirmed_at IS NOT NULL
+   AND u.email ~* '^[^[:space:]@]+@sjsu[.]edu$'
+   AND s.id::text=auth.jwt()->>'session_id'
+   AND (
+    EXISTS(SELECT 1 FROM private.app_sessions sess WHERE sess.session_id=s.id::text AND sess.user_id=me.id AND sess.last_activity>now()-interval '30 minutes')
+    OR (NOT EXISTS(SELECT 1 FROM private.app_sessions sess WHERE sess.session_id=s.id::text) AND s.created_at>now()-interval '30 minutes')
+   )
+  ) THEN
+   RAISE EXCEPTION 'Sign in with an active, verified SJSU account. Your session may have expired.' USING ERRCODE='42501';
+  END IF;
   INSERT INTO private.app_sessions(session_id,user_id,last_activity) VALUES(auth.jwt()->>'session_id',me.id,stamp)
   ON CONFLICT(session_id) DO UPDATE SET last_activity=excluded.last_activity;
   RETURN to_jsonb(me);
  END IF;
+ IF NOT private.active_user() THEN RAISE EXCEPTION 'Sign in with an active, verified SJSU account. Your session may have expired.' USING ERRCODE='42501'; END IF;
+ SELECT * INTO STRICT me FROM public.profiles WHERE id=auth.uid()::text;
  IF action IN ('resolve_report','remove_listing','remove_message','suspend_user','report_context') AND NOT me.is_admin THEN
   RAISE EXCEPTION 'Administrator access required' USING ERRCODE='42501';
  END IF;
@@ -418,7 +378,7 @@ REVOKE ALL ON FUNCTION public.app_action(text,jsonb) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.app_action(text,jsonb) TO authenticated;
 -- Revoke PUBLIC defaults on newly defined private functions as well.
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA private FROM PUBLIC;
-CREATE OR REPLACE FUNCTION public.app_version() RETURNS integer LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT 2 $$;
+CREATE OR REPLACE FUNCTION public.app_version() RETURNS integer LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT 3 $$;
 REVOKE ALL ON FUNCTION public.app_version() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_version() TO anon,authenticated;
 

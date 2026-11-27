@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ShieldCheck, AlertCircle, Send } from 'lucide-react';
+import { X, AlertCircle, Send } from 'lucide-react';
 import { Listing } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useChat } from '../context/ChatContext';
@@ -11,6 +11,7 @@ interface ClaimModalProps {
   onSuccess: () => void;
 }
 
+/** Modal for submitting an ownership claim and opening a direct-message thread with the Finder. */
 export const ClaimModal: React.FC<ClaimModalProps> = ({ listing, onClose, onSuccess }) => {
   const { user } = useAuth();
   const { openChatWithConversation } = useChat();
@@ -26,7 +27,7 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ listing, onClose, onSucc
       return;
     }
 
-    if (!proofDescription.trim() || proofDescription.trim().length < 10) {
+    if (proofDescription.trim().length < 10) {
       setError('Please provide at least 10 characters describing details only the true owner would know.');
       return;
     }
@@ -35,7 +36,6 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ listing, onClose, onSucc
     setError('');
 
     try {
-      // FR14 & FR15
       const { conversation } = await dbService.createClaim({
         listingId: listing.id,
         claimantId: user.id,
@@ -46,11 +46,9 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ listing, onClose, onSucc
 
       onSuccess();
       onClose();
-
-      // Automatically open DM conversation (FR15)
       await openChatWithConversation(conversation.id);
-    } catch (err: any) {
-      setError(err.message || 'Failed to submit claim');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to submit claim');
     } finally {
       setIsSubmitting(false);
     }
@@ -59,7 +57,6 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ listing, onClose, onSucc
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div className="relative bg-white rounded-3xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[90vh] flex flex-col">
-        {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
           <div>
             <h2 className="text-base font-bold text-slate-900">Claim Item Ownership</h2>
@@ -74,7 +71,6 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ listing, onClose, onSucc
           </button>
         </div>
 
-        {/* Item preview snippet */}
         <div className="p-4 bg-slate-50 border-b border-slate-100 flex items-center gap-3">
           <img
             src={listing.photoUrl}
@@ -87,7 +83,6 @@ export const ClaimModal: React.FC<ClaimModalProps> = ({ listing, onClose, onSucc
           </div>
         </div>
 
-        {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">

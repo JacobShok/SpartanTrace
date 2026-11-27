@@ -1,3 +1,8 @@
+/**
+ * Core domain types for SpartanTrace listings, claims, messaging,
+ * alerts, notifications, and moderation records.
+ */
+
 export type ItemCategory =
   | 'Electronics'
   | 'Keys'

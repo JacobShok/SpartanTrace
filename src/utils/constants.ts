@@ -1,3 +1,5 @@
+// Supported SJSU campus buildings/areas and item categories used in forms and filters.
+
 export const SJSU_LOCATIONS = [
   'Dr. Martin Luther King, Jr. Library',
   'Dr. Martin Luther King, Jr. Library - 2nd Floor',

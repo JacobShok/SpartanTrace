@@ -33,6 +33,7 @@ interface RegistryHeaderProps {
   viewMode: 'all' | 'my-listings' | 'my-claims';
 }
 
+/** Toolbar above the registry grid/list with quick location, status, layout, and alert controls. */
 export const RegistryHeader: React.FC<RegistryHeaderProps> = ({
   selectedCategory,
   onSelectCategory,

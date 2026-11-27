@@ -8,6 +8,7 @@ interface ChatDrawerProps {
   onOpenReportModal: (type: 'message', id: string, ownerId: string, ownerName: string, snippet: string) => void;
 }
 
+/** Slide-over drawer for claim-scoped direct messaging between Finder and Looker. */
 export const ChatDrawer: React.FC<ChatDrawerProps> = ({ onOpenReportModal }) => {
   const { user } = useAuth();
   const {
@@ -27,19 +28,16 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({ onOpenReportModal }) => 
   const [showConvList, setShowConvList] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  // Clear unsent draft text whenever the active user or conversation changes.
   useEffect(() => {
     setInputMessage('');
     setSendError('');
     setShowConvList(false);
   }, [user?.id, activeConversation?.id]);
 
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
   useEffect(() => {
     if (isOpen) {
-      scrollToBottom();
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [messages, isOpen]);
 
@@ -47,16 +45,27 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({ onOpenReportModal }) => 
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputMessage.trim()) return;
     const text = inputMessage.trim();
-    if (sending) return;
-    setSending(true); setSendError('');
-    try { await sendMessage(text); setInputMessage(''); }
-    catch (error) { setSendError(error instanceof Error ? error.message : 'Message was not sent.'); }
-    finally { setSending(false); }
+    if (!text || sending) return;
+
+    setSending(true);
+    setSendError('');
+    try {
+      await sendMessage(text);
+      setInputMessage('');
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Message was not sent.');
+    } finally {
+      setSending(false);
+    }
   };
 
-  const canSend = !!user && !!activeConversation && !activeConversation.isReadOnly && [activeConversation.finderId, activeConversation.claimantId].includes(user.id);
+  const canSend =
+    !!user &&
+    !!activeConversation &&
+    !activeConversation.isReadOnly &&
+    [activeConversation.finderId, activeConversation.claimantId].includes(user.id);
+
   const otherPersonName =
     activeConversation && user
       ? activeConversation.finderId === user.id
@@ -66,7 +75,6 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({ onOpenReportModal }) => 
 
   return (
     <div className="fixed inset-y-0 right-0 z-50 w-full sm:w-96 md:w-[420px] bg-white shadow-2xl border-l border-slate-200 flex flex-col transform transition-transform duration-300">
-      {/* Drawer Header */}
       <div className="p-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
         <div className="flex items-center gap-2 overflow-hidden">
           {conversations.length > 1 && (
@@ -113,7 +121,6 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({ onOpenReportModal }) => 
         </button>
       </div>
 
-      {/* Slide-over conversation switcher list if multiple */}
       {showConvList && (
         <div className="p-3 bg-slate-100 border-b border-slate-200 space-y-1.5 max-h-48 overflow-y-auto">
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">
@@ -144,7 +151,6 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({ onOpenReportModal }) => 
         </div>
       )}
 
-      {/* Messages Thread (FR05, FR15) */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/50">
         {messages.length === 0 ? (
           <div className="text-center py-12 text-xs text-slate-400">
@@ -154,10 +160,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({ onOpenReportModal }) => 
           messages.map((m) => {
             const isMe = user?.id === m.senderId;
             return (
-              <div
-                key={m.id}
-                className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} group`}
-              >
+              <div key={m.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} group`}>
                 <div className="flex items-center gap-1.5 mb-1 px-1">
                   <span className="text-[10px] font-bold text-slate-500">
                     {isMe ? 'You' : m.senderName}
@@ -176,12 +179,9 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({ onOpenReportModal }) => 
                 >
                   <p className="whitespace-pre-wrap">{m.content}</p>
 
-                  {/* FR26: Report message button */}
                   {!isMe && (
                     <button
-                      onClick={() =>
-                        onOpenReportModal('message', m.id, m.senderId, m.senderName, m.content)
-                      }
+                      onClick={() => onOpenReportModal('message', m.id, m.senderId, m.senderName, m.content)}
                       className="absolute -right-6 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-500 transition-opacity p-1"
                       title="Report message"
                     >
@@ -196,15 +196,20 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({ onOpenReportModal }) => 
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Safety Notice Banner */}
       <div className="px-4 py-2 bg-blue-50 border-t border-blue-100 flex items-center gap-2 text-[11px] text-sjsu-500">
         <ShieldCheck className="w-4 h-4 text-sjsu-500 shrink-0" />
         <span>SJSU Safe Return: Meet in open public campus spaces (e.g. MLK Library or Student Union).</span>
       </div>
 
-      {(error || sendError) && <p role="alert" className="p-3 text-xs text-red-600">{sendError || error}</p>}
-      {activeConversation?.isReadOnly && <p className="px-4 py-2 text-xs text-neutral-500">This conversation is read-only.</p>}
-      {/* Message Input Box */}
+      {(error || sendError) && (
+        <p role="alert" className="p-3 text-xs text-red-600">
+          {sendError || error}
+        </p>
+      )}
+      {activeConversation?.isReadOnly && (
+        <p className="px-4 py-2 text-xs text-neutral-500">This conversation is read-only.</p>
+      )}
+
       <form onSubmit={handleSend} className="p-3 border-t border-slate-200 bg-white flex items-center gap-2">
         <input
           type="text"

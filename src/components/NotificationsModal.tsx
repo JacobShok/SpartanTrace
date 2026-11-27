@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Bell, Check, Sparkles, MessageCircle, FileText, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { X, Bell, Sparkles, MessageCircle, FileText, CheckCircle2 } from 'lucide-react';
 import { useNotifications } from '../context/NotificationContext';
 import { useChat } from '../context/ChatContext';
 import { formatRelativeTime } from '../utils/formatters';
@@ -10,6 +10,7 @@ interface NotificationsModalProps {
   onOpenListing: (listingId: string) => void | Promise<void>;
 }
 
+/** Modal displaying user notifications with read/unread tracking and deep links. */
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   onClose,
   onOpenListing,
@@ -19,16 +20,17 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
 
   const handleNotificationClick = async (notif: AppNotification) => {
     try {
-    await markAsRead(notif.id);
-
-    if (notif.linkType === 'listing') {
-      await onOpenListing(notif.linkId);
-      onClose();
-    } else if (notif.linkType === 'conversation') {
-      await openChatWithConversation(notif.linkId);
-      onClose();
+      await markAsRead(notif.id);
+      if (notif.linkType === 'listing') {
+        await onOpenListing(notif.linkId);
+        onClose();
+      } else if (notif.linkType === 'conversation') {
+        await openChatWithConversation(notif.linkId);
+        onClose();
+      }
+    } catch (err) {
+      alert(err instanceof Error ? err.message : 'Could not open notification.');
     }
-    } catch (error) { alert(error instanceof Error ? error.message : 'Could not open notification.'); }
   };
 
   const getNotificationIcon = (type: AppNotification['type']) => {
@@ -50,7 +52,6 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div className="relative bg-white rounded-3xl max-w-md w-full shadow-2xl border border-gray-100 overflow-hidden my-auto max-h-[85vh] flex flex-col">
-        {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 bg-gray-50/90">
           <div className="flex items-center gap-2">
             <Bell className="w-5 h-5 text-sjsu-600" />
@@ -59,7 +60,9 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           <div className="flex items-center gap-2">
             {notifications.some((n) => !n.isRead) && (
               <button
-                onClick={() => { void markAllAsRead().catch((e) => alert(e.message)); }}
+                onClick={() => {
+                  void markAllAsRead().catch((e) => alert(e.message));
+                }}
                 className="text-xs font-semibold text-emerald-600 hover:text-emerald-700"
               >
                 Mark all read
@@ -67,7 +70,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
             )}
             <button
               aria-label="Close dialog"
-            onClick={onClose}
+              onClick={onClose}
               className="p-1 text-gray-400 hover:text-gray-700 rounded-full"
             >
               <X className="w-5 h-5" />
@@ -75,9 +78,12 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({
           </div>
         </div>
 
-        {/* List */}
         <div className="overflow-y-auto p-4 space-y-2.5">
-          {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+          {error && (
+            <p role="alert" className="text-xs text-red-600">
+              {error}
+            </p>
+          )}
           {notifications.length === 0 ? (
             <div className="text-center py-10 text-xs text-gray-400">
               You're all caught up! No notifications.

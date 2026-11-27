@@ -1,12 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import {
-  Inbox,
-  Sparkles,
-  Plus,
-  ShieldCheck,
-  Search,
-  RotateCcw,
-} from 'lucide-react';
+import { Sparkles, Plus, ShieldCheck, Search, RotateCcw } from 'lucide-react';
 import { Listing } from './types';
 import { dbService } from './services/db';
 import { dateBounds } from './utils/listings';
@@ -27,12 +20,15 @@ import { ReportModal } from './components/ReportModal';
 import { AuthModal } from './components/AuthModal';
 import { SupabaseModal } from './components/SupabaseModal';
 
-const AdminPanelModal = React.lazy(() => import('./components/AdminPanelModal').then((module) => ({ default: module.AdminPanelModal })));
+const AdminPanelModal = React.lazy(() =>
+  import('./components/AdminPanelModal').then((module) => ({ default: module.AdminPanelModal }))
+);
 
+/** Root application coordinating search/filtering, listings, claims, messaging, alerts, and admin views. */
 export const App: React.FC = () => {
   const { user, isAuthenticated, authError } = useAuth();
 
-  // Search & Filter state
+  // Search and filter state
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedLocation, setSelectedLocation] = useState('All');
@@ -44,16 +40,17 @@ export const App: React.FC = () => {
   const [viewMode, setViewMode] = useState<'all' | 'my-listings' | 'my-claims'>('all');
   const [viewLayout, setViewLayout] = useState<'grid' | 'list'>('grid');
 
-  // Listings data
+  // Registry data
   const [listings, setListings] = useState<Listing[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const requestId = React.useRef(0);
 
-  // Active Modals & Drawer
+  // Modal and drawer visibility
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
   const [selectedListing, setSelectedListing] = useState<Listing | null>(null);
   const [isPostModalOpen, setIsPostModalOpen] = useState(false);
+  const [publishedListing, setPublishedListing] = useState<Listing | null>(null);
   const [editingListing, setEditingListing] = useState<Listing | null>(null);
   const [claimingListing, setClaimingListing] = useState<Listing | null>(null);
   const [isAlertsModalOpen, setIsAlertsModalOpen] = useState(false);
@@ -62,7 +59,6 @@ export const App: React.FC = () => {
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isSupabaseModalOpen, setIsSupabaseModalOpen] = useState(false);
 
-  // Reporting state
   const [reportData, setReportData] = useState<{
     contentType: 'listing' | 'message' | 'user';
     contentId: string;
@@ -71,67 +67,99 @@ export const App: React.FC = () => {
     contentSnippet: string;
   } | null>(null);
 
-  // Fetch listings
   const fetchListings = useCallback(async () => {
     setIsLoading(true);
     const request = ++requestId.current;
     setLoadError('');
+
     try {
-    const { dateFrom, dateTo } = dateRange === 'custom'
-      ? { dateFrom: customDateFrom || undefined, dateTo: customDateTo || undefined }
-      : dateBounds(dateRange);
+      const { dateFrom, dateTo } =
+        dateRange === 'custom'
+          ? { dateFrom: customDateFrom || undefined, dateTo: customDateTo || undefined }
+          : dateBounds(dateRange);
 
-    const items = await dbService.getListings({
-      keyword: searchTerm,
-      category: selectedCategory,
-      location: selectedLocation,
-      dateFrom,
-      dateTo,
-      sort: sortBy,
-      includeReturned: viewMode === 'my-listings',
-      finderId: viewMode === 'my-listings' ? user?.id : undefined,
-      claimantId: viewMode === 'my-claims' ? user?.id : undefined,
-    });
+      const items = await dbService.getListings({
+        keyword: searchTerm,
+        category: selectedCategory,
+        location: selectedLocation,
+        dateFrom,
+        dateTo,
+        sort: sortBy,
+        includeReturned: viewMode === 'my-listings',
+        finderId: viewMode === 'my-listings' ? user?.id : undefined,
+        claimantId: viewMode === 'my-claims' ? user?.id : undefined,
+      });
 
-    // Apply quick status filter
-    let processed = items;
-    if (statusFilter === 'available') {
-      processed = processed.filter((item) => item.status === 'Available');
-    } else if (statusFilter === 'pending') {
-      processed = processed.filter((item) => item.status === 'Pending');
-    }
+      let processed = items;
+      if (statusFilter === 'available') {
+        processed = processed.filter((item) => item.status === 'Available');
+      } else if (statusFilter === 'pending') {
+        processed = processed.filter((item) => item.status === 'Pending');
+      }
 
-    if (request === requestId.current) setListings(processed);
+      if (request === requestId.current) {
+        setListings(processed);
+      }
     } catch (error) {
-      if (request === requestId.current) { setListings([]); setLoadError(error instanceof Error ? error.message : 'Could not load listings.'); }
-    } finally { if (request === requestId.current) setIsLoading(false); }
+      if (request === requestId.current) {
+        setListings([]);
+        setLoadError(error instanceof Error ? error.message : 'Could not load listings.');
+      }
+    } finally {
+      if (request === requestId.current) {
+        setIsLoading(false);
+      }
+    }
   }, [searchTerm, selectedCategory, selectedLocation, dateRange, customDateFrom, customDateTo, sortBy, statusFilter, viewMode, user]);
 
   useEffect(() => {
     void fetchListings();
-    const timer = setInterval(() => { void fetchListings(); }, 30000);
+    const timer = setInterval(() => void fetchListings(), 30000);
     return () => clearInterval(timer);
   }, [fetchListings]);
 
+  // Reset user-specific views and open modals on sign-out.
   useEffect(() => {
     if (!isAuthenticated) {
-      setViewMode('all'); setSelectedListing(null); setIsPostModalOpen(false); setEditingListing(null);
-      setClaimingListing(null); setIsAlertsModalOpen(false); setIsNotificationsOpen(false); setIsAdminModalOpen(false); setReportData(null);
+      setPublishedListing(null);
+      setViewMode('all');
+      setSelectedListing(null);
+      setIsPostModalOpen(false);
+      setEditingListing(null);
+      setClaimingListing(null);
+      setIsAlertsModalOpen(false);
+      setIsNotificationsOpen(false);
+      setIsAdminModalOpen(false);
+      setReportData(null);
     }
   }, [isAuthenticated]);
 
+  // Keep the open detail modal synced with backend status changes.
   useEffect(() => {
     if (!selectedListing) return;
     let cancelled = false;
     const id = selectedListing.id;
+
     const refresh = async () => {
       try {
         const current = await dbService.getListingById(id);
-        if (!cancelled) setSelectedListing((previous) => previous?.id !== id ? previous : !current || current.isRemoved ? null : current);
-      } catch (error) { if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Could not refresh item.'); }
+        if (!cancelled) {
+          setSelectedListing((previous) =>
+            previous?.id !== id ? previous : !current || current.isRemoved ? null : current
+          );
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setLoadError(error instanceof Error ? error.message : 'Could not refresh item.');
+        }
+      }
     };
-    const timer = setInterval(() => { void refresh(); }, 5000);
-    return () => { cancelled = true; clearInterval(timer); };
+
+    const timer = setInterval(() => void refresh(), 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
   }, [selectedListing?.id, user?.id]);
 
   const activeFilterCount =
@@ -154,28 +182,23 @@ export const App: React.FC = () => {
 
   const hasFilterActive = activeFilterCount > 0 || Boolean(searchTerm);
 
+  const requireAuthThen = (openAction: () => void) => {
+    if (!isAuthenticated) {
+      setIsAuthModalOpen(true);
+    } else {
+      openAction();
+    }
+  };
+
   return (
     <div className="min-h-screen bg-neutral-50/70 flex flex-col text-neutral-800">
-      {/* Navbar */}
       <Navbar
         searchTerm={searchTerm}
         onSearchChange={setSearchTerm}
         onOpenFilterDrawer={() => setIsFilterDrawerOpen(true)}
         activeFilterCount={activeFilterCount}
-        onOpenPostModal={() => {
-          if (!isAuthenticated) {
-            setIsAuthModalOpen(true);
-          } else {
-            setIsPostModalOpen(true);
-          }
-        }}
-        onOpenAlertsModal={() => {
-          if (!isAuthenticated) {
-            setIsAuthModalOpen(true);
-          } else {
-            setIsAlertsModalOpen(true);
-          }
-        }}
+        onOpenPostModal={() => requireAuthThen(() => setIsPostModalOpen(true))}
+        onOpenAlertsModal={() => requireAuthThen(() => setIsAlertsModalOpen(true))}
         onOpenAdminModal={() => setIsAdminModalOpen(true)}
         onOpenAuthModal={() => setIsAuthModalOpen(true)}
         onOpenSupabaseModal={() => setIsSupabaseModalOpen(true)}
@@ -184,12 +207,63 @@ export const App: React.FC = () => {
         onViewModeChange={setViewMode}
       />
 
-      {/* Main Content Workspace */}
       <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full space-y-5">
-        {authError && <p role="alert" className="p-3 bg-amber-50 text-amber-900 rounded-xl text-sm">{authError}</p>}
-        {loadError && <div role="alert" className="p-4 bg-amber-50 text-amber-900 rounded-xl text-sm space-y-2"><p>{loadError}</p><button className="underline font-semibold" onClick={() => setIsSupabaseModalOpen(true)}>Database Settings</button><button className="underline ml-4" onClick={() => void fetchListings()}>Retry</button></div>}
-        {isAuthenticated && <div className="flex gap-2 text-xs">{(['all', 'my-listings', 'my-claims'] as const).map((mode) => <button key={mode} onClick={() => { setViewMode(mode); resetAllFilters(); }} className={`px-3 py-2 rounded-lg ${viewMode === mode ? 'bg-sjsu-600 text-white' : 'bg-white border'}`}>{mode === 'all' ? 'All items' : mode === 'my-listings' ? 'My listings' : 'My claims'}</button>)}</div>}
-        {/* Unified Campus Registry Toolbar */}
+        {publishedListing && (
+          <div
+            role="status"
+            className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-sm text-emerald-800 flex items-center gap-3 flex-wrap"
+          >
+            <p>Your found item was published successfully.</p>
+            <button className="underline font-semibold" onClick={() => setSelectedListing(publishedListing)}>
+              View published listing
+            </button>
+            <button
+              aria-label="Dismiss publication confirmation"
+              className="ml-auto text-xs text-emerald-700 hover:underline"
+              onClick={() => setPublishedListing(null)}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {authError && (
+          <p role="alert" className="p-3 bg-amber-50 text-amber-900 rounded-xl text-sm">
+            {authError}
+          </p>
+        )}
+
+        {loadError && (
+          <div role="alert" className="p-4 bg-amber-50 text-amber-900 rounded-xl text-sm space-y-2">
+            <p>{loadError}</p>
+            <button className="underline font-semibold" onClick={() => setIsSupabaseModalOpen(true)}>
+              Database Settings
+            </button>
+            <button className="underline ml-4" onClick={() => void fetchListings()}>
+              Retry
+            </button>
+          </div>
+        )}
+
+        {isAuthenticated && (
+          <div className="flex gap-2 text-xs">
+            {(['all', 'my-listings', 'my-claims'] as const).map((mode) => (
+              <button
+                key={mode}
+                onClick={() => {
+                  setViewMode(mode);
+                  resetAllFilters();
+                }}
+                className={`px-3 py-2 rounded-lg ${
+                  viewMode === mode ? 'bg-sjsu-600 text-white' : 'bg-white border'
+                }`}
+              >
+                {mode === 'all' ? 'All items' : mode === 'my-listings' ? 'My listings' : 'My claims'}
+              </button>
+            ))}
+          </div>
+        )}
+
         <RegistryHeader
           selectedCategory={selectedCategory}
           onSelectCategory={setSelectedCategory}
@@ -204,17 +278,13 @@ export const App: React.FC = () => {
           activeFilterCount={activeFilterCount}
           viewLayout={viewLayout}
           onViewLayoutChange={setViewLayout}
-          onOpenAlertsModal={() => {
-            if (!isAuthenticated) setIsAuthModalOpen(true);
-            else setIsAlertsModalOpen(true);
-          }}
+          onOpenAlertsModal={() => requireAuthThen(() => setIsAlertsModalOpen(true))}
           onResetFilters={resetAllFilters}
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
           viewMode={viewMode}
         />
 
-        {/* Listings Display */}
         {isLoading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
@@ -232,7 +302,6 @@ export const App: React.FC = () => {
             ))}
           </div>
         ) : loadError ? null : listings.length === 0 ? (
-          /* Minimalist, Clean Empty State */
           <div className="py-20 text-center max-w-md mx-auto space-y-4">
             <div className="w-14 h-14 bg-sjsu-50 text-sjsu-600 rounded-2xl flex items-center justify-center mx-auto border border-sjsu-100">
               {hasFilterActive ? (
@@ -244,9 +313,7 @@ export const App: React.FC = () => {
 
             <div className="space-y-1">
               <h3 className="text-base font-bold text-neutral-900">
-                {hasFilterActive
-                  ? 'No matching items found'
-                  : 'Campus registry is clear'}
+                {hasFilterActive ? 'No matching items found' : 'Campus registry is clear'}
               </h3>
               <p className="text-xs text-neutral-500 leading-relaxed max-w-sm mx-auto">
                 {hasFilterActive
@@ -266,10 +333,7 @@ export const App: React.FC = () => {
                 </button>
               ) : (
                 <button
-                  onClick={() => {
-                    if (!isAuthenticated) setIsAuthModalOpen(true);
-                    else setIsPostModalOpen(true);
-                  }}
+                  onClick={() => requireAuthThen(() => setIsPostModalOpen(true))}
                   className="px-4 py-2.5 bg-sjsu-600 hover:bg-sjsu-700 text-white text-xs font-bold rounded-xl transition-colors shadow-xs flex items-center gap-1.5"
                 >
                   <Plus className="w-4 h-4" />
@@ -278,10 +342,7 @@ export const App: React.FC = () => {
               )}
 
               <button
-                onClick={() => {
-                  if (!isAuthenticated) setIsAuthModalOpen(true);
-                  else setIsAlertsModalOpen(true);
-                }}
+                onClick={() => requireAuthThen(() => setIsAlertsModalOpen(true))}
                 className="px-4 py-2.5 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-semibold rounded-xl border border-neutral-200 shadow-2xs transition-colors flex items-center gap-1.5"
               >
                 <Sparkles className="w-3.5 h-3.5 text-sjsu-gold" />
@@ -290,7 +351,6 @@ export const App: React.FC = () => {
             </div>
           </div>
         ) : viewLayout === 'grid' ? (
-          /* Spacious Campus Card Grid */
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
             {listings.map((item) => (
               <ItemCard
@@ -302,7 +362,6 @@ export const App: React.FC = () => {
             ))}
           </div>
         ) : (
-          /* Scannable Campus Registry Ledger */
           <ItemListView
             listings={listings}
             onSelectListing={(item) => setSelectedListing(item)}
@@ -311,7 +370,6 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      {/* Clean University Footer */}
       <footer className="bg-white border-t border-neutral-200/80 py-5 text-xs text-neutral-500 mt-auto">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -325,7 +383,6 @@ export const App: React.FC = () => {
         </div>
       </footer>
 
-      {/* Filter Drawer */}
       <FilterDrawer
         isOpen={isFilterDrawerOpen}
         onClose={() => setIsFilterDrawerOpen(false)}
@@ -345,33 +402,30 @@ export const App: React.FC = () => {
         onReset={resetAllFilters}
       />
 
-      {/* Modals & Slide-overs */}
       {selectedListing && (
         <ItemDetailModal
           listing={selectedListing}
           onClose={() => setSelectedListing(null)}
-          onOpenClaimModal={(item) => {
-            if (!isAuthenticated) {
-              setIsAuthModalOpen(true);
-            } else {
-              setClaimingListing(item);
-            }
-          }}
+          onOpenClaimModal={(item) => requireAuthThen(() => setClaimingListing(item))}
           onOpenEditModal={(item) => setEditingListing(item)}
           onOpenReportModal={(type, id, ownerId, ownerName, snippet) => {
-            if (!isAuthenticated) { setIsAuthModalOpen(true); return; }
-            setReportData({
-              contentType: type,
-              contentId: id,
-              ownerId,
-              ownerName,
-              contentSnippet: snippet,
+            requireAuthThen(() => {
+              setReportData({
+                contentType: type,
+                contentId: id,
+                ownerId,
+                ownerName,
+                contentSnippet: snippet,
+              });
             });
           }}
           onListingUpdated={() => {
-            fetchListings();
+            void fetchListings();
             if (selectedListing) {
-              dbService.getListingById(selectedListing.id).then((l) => setSelectedListing(l)).catch((e) => setLoadError(e.message));
+              dbService
+                .getListingById(selectedListing.id)
+                .then((l) => setSelectedListing(l))
+                .catch((e) => setLoadError(e.message));
             }
           }}
         />
@@ -380,8 +434,9 @@ export const App: React.FC = () => {
       {isPostModalOpen && (
         <PostItemModal
           onClose={() => setIsPostModalOpen(false)}
-          onSuccess={() => {
-            fetchListings();
+          onSuccess={(listing) => {
+            setPublishedListing(listing);
+            void fetchListings();
           }}
         />
       )}
@@ -391,7 +446,7 @@ export const App: React.FC = () => {
           listing={editingListing}
           onClose={() => setEditingListing(null)}
           onSuccess={(updated) => {
-            fetchListings();
+            void fetchListings();
             setSelectedListing(updated);
           }}
         />
@@ -401,9 +456,7 @@ export const App: React.FC = () => {
         <ClaimModal
           listing={claimingListing}
           onClose={() => setClaimingListing(null)}
-          onSuccess={() => {
-            fetchListings();
-          }}
+          onSuccess={() => void fetchListings()}
         />
       )}
 
@@ -441,11 +494,17 @@ export const App: React.FC = () => {
       )}
 
       {isAdminModalOpen && (
-        <React.Suspense fallback={<div role="status" className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center"><p className="bg-white rounded-xl p-5 text-sm">Loading administration…</p></div>}>
-        <AdminPanelModal
-          onClose={() => setIsAdminModalOpen(false)}
-          onRefreshListings={fetchListings}
-        />
+        <React.Suspense
+          fallback={
+            <div role="status" className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center">
+              <p className="bg-white rounded-xl p-5 text-sm">Loading administration…</p>
+            </div>
+          }
+        >
+          <AdminPanelModal
+            onClose={() => setIsAdminModalOpen(false)}
+            onRefreshListings={() => void fetchListings()}
+          />
         </React.Suspense>
       )}
 
@@ -454,7 +513,7 @@ export const App: React.FC = () => {
       {isSupabaseModalOpen && (
         <SupabaseModal
           onClose={() => setIsSupabaseModalOpen(false)}
-          onConfigUpdated={fetchListings}
+          onConfigUpdated={() => void fetchListings()}
         />
       )}
     </div>

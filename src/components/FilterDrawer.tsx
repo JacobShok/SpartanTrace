@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, RotateCcw, Check, MapPin, Calendar, ArrowUpDown, Tag } from 'lucide-react';
+import { X, RotateCcw } from 'lucide-react';
 import { ITEM_CATEGORIES, SJSU_LOCATIONS } from '../utils/constants';
 import { campusDate } from '../utils/listings';
 
@@ -22,6 +22,16 @@ interface FilterDrawerProps {
   onReset: () => void;
 }
 
+const DATE_OPTIONS = [
+  { label: 'Anytime', value: 'all' },
+  { label: 'Today', value: 'today' },
+  { label: 'Past 3 Days', value: '3days' },
+  { label: 'Past Week', value: '7days' },
+  { label: 'Past Month', value: '30days' },
+  { label: 'Custom dates', value: 'custom' },
+];
+
+/** Slide-over drawer for sorting and filtering listings by category, location, and date found. */
 export const FilterDrawer: React.FC<FilterDrawerProps> = ({
   isOpen,
   onClose,
@@ -43,25 +53,15 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
   if (!isOpen) return null;
 
   const categories = ['All', ...ITEM_CATEGORIES];
-
-  const dateOptions = [
-    { label: 'Anytime', value: 'all' },
-    { label: 'Today', value: 'today' },
-    { label: 'Past 3 Days', value: '3days' },
-    { label: 'Past Week', value: '7days' },
-    { label: 'Past Month', value: '30days' },
-    { label: 'Custom dates', value: 'custom' },
-  ];
-  const invalidDates = dateRange === 'custom' && customDateFrom && customDateTo && customDateFrom > customDateTo;
+  const invalidDates = Boolean(
+    dateRange === 'custom' && customDateFrom && customDateTo && customDateFrom > customDateTo
+  );
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end">
-      {/* Backdrop */}
       <div className="flex-1" onClick={onClose} />
 
-      {/* Drawer Panel */}
       <div className="w-full sm:w-[380px] bg-white h-full shadow-2xl flex flex-col justify-between overflow-hidden animate-in slide-in-from-right duration-200">
-        {/* Header */}
         <div className="px-6 py-5 border-b border-neutral-100 flex items-center justify-between">
           <h3 className="font-bold text-base text-neutral-900">Filters</h3>
           <button
@@ -73,9 +73,7 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
           </button>
         </div>
 
-        {/* Filter Controls Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
-          {/* Sort By */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-neutral-500 uppercase tracking-wider block">
               Sort
@@ -106,7 +104,6 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
             </div>
           </div>
 
-          {/* Categories */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-neutral-500 uppercase tracking-wider block">
               Category
@@ -129,7 +126,6 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
             </div>
           </div>
 
-          {/* Campus Location */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-neutral-500 uppercase tracking-wider block">
               Campus Location
@@ -148,13 +144,12 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
             </select>
           </div>
 
-          {/* Date Range */}
           <div className="space-y-2">
             <label className="text-xs font-semibold text-neutral-500 uppercase tracking-wider block">
               Date Found
             </label>
             <div className="grid grid-cols-2 gap-1.5">
-              {dateOptions.map((opt) => (
+              {DATE_OPTIONS.map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
@@ -169,26 +164,41 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
                 </button>
               ))}
             </div>
+
             {dateRange === 'custom' && (
               <div className="space-y-2">
-                <label className="block text-xs text-neutral-600">Found from
-                  <input type="date" value={customDateFrom} max={customDateTo || campusDate()}
+                <label className="block text-xs text-neutral-600">
+                  Found from
+                  <input
+                    type="date"
+                    value={customDateFrom}
+                    max={customDateTo || campusDate()}
                     onChange={(event) => onCustomDateFromChange(event.target.value)}
-                    className="block w-full mt-1 border rounded-lg p-2" />
+                    className="block w-full mt-1 border rounded-lg p-2"
+                  />
                 </label>
-                <label className="block text-xs text-neutral-600">Found through
-                  <input type="date" value={customDateTo} min={customDateFrom || undefined} max={campusDate()}
+                <label className="block text-xs text-neutral-600">
+                  Found through
+                  <input
+                    type="date"
+                    value={customDateTo}
+                    min={customDateFrom || undefined}
+                    max={campusDate()}
                     onChange={(event) => onCustomDateToChange(event.target.value)}
-                    className="block w-full mt-1 border rounded-lg p-2" />
+                    className="block w-full mt-1 border rounded-lg p-2"
+                  />
                 </label>
                 <p className="text-xs text-neutral-500">Either date can be left blank. Both dates are included.</p>
-                {invalidDates && <p role="alert" className="text-xs text-red-600">The end date must be on or after the start date.</p>}
+                {invalidDates && (
+                  <p role="alert" className="text-xs text-red-600">
+                    The end date must be on or after the start date.
+                  </p>
+                )}
               </div>
             )}
           </div>
         </div>
 
-        {/* Footer Actions */}
         <div className="p-5 border-t border-neutral-100 bg-neutral-50/50 flex items-center justify-between gap-3">
           <button
             type="button"
@@ -202,7 +212,7 @@ export const FilterDrawer: React.FC<FilterDrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            disabled={Boolean(invalidDates)}
+            disabled={invalidDates}
             className="flex-1 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-semibold py-2.5 px-4 rounded-xl transition-colors text-center"
           >
             Show {totalResults} {totalResults === 1 ? 'Item' : 'Items'}

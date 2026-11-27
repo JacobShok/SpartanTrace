@@ -13,12 +13,12 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
-test('environment URL trailing slashes cannot create a double-slash login path', () => {
+test('environment URL trailing slashes cannot create a double-slash auth path', () => {
   vi.stubEnv('VITE_SUPABASE_URL', ' https://project.supabase.co/ ');
   vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'sb_publishable_public_key');
   const config = getSupabaseConfig();
   expect(config.isConfigured).toBe(true);
-  expect(`${config.url}/functions/v1/login`).toBe('https://project.supabase.co/functions/v1/login');
+  expect(`${config.url}/auth/v1/authorize`).toBe('https://project.supabase.co/auth/v1/authorize');
 });
 test('saved browser settings are normalized and override environment settings', () => {
   vi.stubEnv('VITE_SUPABASE_URL', 'https://environment.supabase.co');

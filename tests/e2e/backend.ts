@@ -1,9 +1,8 @@
-// Browser test adapter: real SQL/RLS, simulated Supabase Auth and PostgREST transport.
-// This fixture is never included in the app bundle and does not send email.
+// Browser test adapter: real SQL/RLS, simulated Supabase Auth OAuth and PostgREST transport.
+// This fixture is never included in the app bundle and does not contact external OAuth providers.
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import type { BrowserContext, Route } from '@playwright/test';
-import { createLoginHandler } from '../../supabase/functions/_shared/login';
 import { randomUUID } from 'node:crypto';
 export async function backend() {
  const db = new PGlite();
@@ -22,6 +21,8 @@ export async function backend() {
  }
  await db.query('UPDATE public.profiles SET is_admin=true WHERE id=$1',[users['admin@sjsu.edu'].id]);
  const tokenUser = new Map<string, any>();
+ const oauthRequests: Array<{ provider: string | null; hd: string | null; prompt: string | null; redirectTo: string | null }> = [];
+ let nextOAuthEmail = 'looker@sjsu.edu';
  let queue=Promise.resolve();
  const handler=async (route:Route) => {
   const run=async () => {
@@ -30,38 +31,38 @@ export async function backend() {
    const token=request.headers().authorization?.replace('Bearer ',''); const identity=token ? tokenUser.get(token) : null;
    let body:any={}; try {body=request.postDataJSON()||{};} catch {}
    await db.exec('RESET ROLE');
-   const issueSession = async (body:any) => {
-    const user=users[body.email];
-    if (!user || body.password!=='correct-password') return new Response(JSON.stringify({msg:'Invalid login credentials',error_code:'invalid_credentials'}),{status:400});
+   if (url.pathname==='/auth/v1/authorize') {
+    const provider=url.searchParams.get('provider');
+    const hd=url.searchParams.get('hd');
+    const prompt=url.searchParams.get('prompt');
+    const redirectTo=url.searchParams.get('redirect_to')||'http://127.0.0.1:5173';
+    oauthRequests.push({provider,hd,prompt,redirectTo});
+    const email=nextOAuthEmail.trim().toLowerCase();
+    if (provider!=='google' || hd!=='sjsu.edu' || !/^[^\s@]+@sjsu\.edu$/.test(email)) {
+     return route.fulfill({status:302,headers:{location:`${redirectTo}?error=server_error&error_description=${encodeURIComponent('Database error saving new user')}`}});
+    }
+    let user=users[email];
+    if (!user) {
+     const id=randomUUID();
+     const name=email.split('@')[0];
+     user={id,email,email_confirmed_at:new Date().toISOString(),aud:'authenticated',role:'authenticated',user_metadata:{full_name:name},created_at:new Date().toISOString()};
+     users[email]=user;
+     await db.query('INSERT INTO auth.users(id,email,email_confirmed_at,raw_user_meta_data) VALUES($1,$2,now(),$3)',[id,email,JSON.stringify({full_name:name})]);
+    }
     const session_id=randomUUID(); await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[session_id,user.id]);
     const claims={sub:user.id,session_id,role:'authenticated',exp:Math.floor(Date.now()/1000)+3600};
     const encode=(o:any)=>Buffer.from(JSON.stringify(o)).toString('base64url');
     const access_token=`${encode({alg:'HS256',typ:'JWT'})}.${encode(claims)}.test-signature`;
     tokenUser.set(access_token,{user,claims});
-    return new Response(JSON.stringify({access_token,refresh_token:randomUUID(),expires_in:3600,token_type:'bearer',user}));
-   };
-   if (url.pathname==='/functions/v1/login') {
-    const login=createLoginHandler({url:'https://test-project.supabase.co',anonKey:'test',serviceKey:'test-service',origins:['http://127.0.0.1:5173']},async (input:any,init:any)=>{
-     const endpoint=new URL(String(input)); const payload=JSON.parse(init.body);
-     await db.exec('RESET ROLE');
-     if(endpoint.pathname==='/auth/v1/token') return issueSession(payload);
-     await db.exec('SET ROLE service_role');
-     let result;
-     if(endpoint.pathname.endsWith('login_begin')) result=await db.query<{r:any}>('SELECT public.login_begin($1) r',[payload.email_address]);
-     else if(endpoint.pathname.endsWith('login_cancel')) result=await db.query<{r:any}>('SELECT public.login_cancel($1,$2) r',[payload.user_id,payload.attempt]);
-     else result=await db.query<{r:any}>('SELECT public.login_finish($1,$2,$3,$4) r',[payload.user_id,payload.attempt,payload.succeeded,payload.session_id||null]);
-     return new Response(JSON.stringify(result.rows[0].r));
-    });
-    const response=await login(new Request(url,{method:'POST',headers:{origin:'http://127.0.0.1:5173'},body:JSON.stringify(body)}));
-    return route.fulfill({status:response.status,contentType:'application/json',body:await response.text()});
+    const hash=new URLSearchParams({access_token,refresh_token:randomUUID(),expires_in:'3600',token_type:'bearer'}).toString();
+    return route.fulfill({status:302,headers:{location:`${redirectTo}#${hash}`}});
    }
    if (url.pathname==='/auth/v1/user') return identity ? respond(identity.user) : respond({msg:'No session'},401);
    if (url.pathname==='/auth/v1/logout') { if(token) tokenUser.delete(token); return route.fulfill({status:204}); }
-   if (url.pathname==='/auth/v1/signup') return respond({id:randomUUID(),email:body.email,identities:[],user_metadata:body.data});
    await db.query("SELECT set_config('request.jwt.claims',$1,false)",[JSON.stringify(identity?.claims||{})]);
    await db.exec(`SET ROLE ${identity?'authenticated':'anon'}`);
    try {
-    if(url.pathname==='/rest/v1/rpc/app_version') return respond(2);
+    if(url.pathname==='/rest/v1/rpc/app_version') return respond(3);
     if(url.pathname==='/rest/v1/rpc/app_action') {
      const result=await db.query<{value:any}>('SELECT public.app_action($1,$2) AS value',[body.action,JSON.stringify(body.payload||{})]);
      return respond(result.rows[0].value);
@@ -90,6 +91,8 @@ export async function backend() {
   const task=queue.then(run,run);queue=task.then(()=>undefined,()=>undefined);await task;
  };
  return {
+  oauthRequests,
+  setOAuthEmail(email: string) { nextOAuthEmail = email; },
   async attach(context:BrowserContext) {
    await context.addInitScript(()=>{localStorage.setItem('spartantrace_supabase_url','https://test-project.supabase.co');localStorage.setItem('spartantrace_supabase_key','sb_publishable_test_key');});
    await context.route('https://test-project.supabase.co/**',handler);

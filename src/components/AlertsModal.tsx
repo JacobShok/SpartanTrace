@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Sparkles, Bell, Plus, Trash2, MapPin, Tag, AlertCircle } from 'lucide-react';
+import { X, Sparkles, Trash2 } from 'lucide-react';
 import { LostItemAlert } from '../types';
 import { ITEM_CATEGORIES, SJSU_LOCATIONS } from '../utils/constants';
 import { useAuth } from '../context/AuthContext';
@@ -10,6 +10,7 @@ interface AlertsModalProps {
   onClose: () => void;
 }
 
+/** Modal for creating and managing lost-item match alerts (US07). */
 export const AlertsModal: React.FC<AlertsModalProps> = ({ onClose }) => {
   const { user } = useAuth();
   const [alerts, setAlerts] = useState<LostItemAlert[]>([]);
@@ -22,19 +23,21 @@ export const AlertsModal: React.FC<AlertsModalProps> = ({ onClose }) => {
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (user) {
-      loadAlerts();
-    }
-  }, [user]);
-
   const loadAlerts = async () => {
     if (!user) return;
     setIsLoading(true);
-    try { setAlerts(await dbService.getAlerts(user.id)); }
-    catch (error) { setError(error instanceof Error ? error.message : 'Could not load alerts.'); }
-    finally { setIsLoading(false); }
+    try {
+      setAlerts(await dbService.getAlerts(user.id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load alerts.');
+    } finally {
+      setIsLoading(false);
+    }
   };
+
+  useEffect(() => {
+    if (user) void loadAlerts();
+  }, [user]);
 
   const handleCreateAlert = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,24 +62,28 @@ export const AlertsModal: React.FC<AlertsModalProps> = ({ onClose }) => {
 
       setKeywords('');
       setCategory('');
-      setLocation(''); setDateLost('');
+      setLocation('');
+      setDateLost('');
       await loadAlerts();
-    } catch (err: any) {
-      setError(err.message || 'Failed to save alert');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save alert');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleDelete = async (id: string) => {
-    try { await dbService.deleteAlert(id); setAlerts((prev) => prev.filter((a) => a.id !== id)); }
-    catch (error) { setError(error instanceof Error ? error.message : 'Could not delete alert.'); }
+    try {
+      await dbService.deleteAlert(id);
+      setAlerts((prev) => prev.filter((a) => a.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete alert.');
+    }
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div className="relative bg-white rounded-3xl max-w-md w-full shadow-2xl border border-neutral-200 overflow-hidden my-auto max-h-[90vh] flex flex-col">
-        {/* Header */}
         <div className="px-6 py-5 border-b border-neutral-100 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-500" />
@@ -92,7 +99,6 @@ export const AlertsModal: React.FC<AlertsModalProps> = ({ onClose }) => {
         </div>
 
         <div className="overflow-y-auto p-6 space-y-6">
-          {/* Create Alert */}
           <form onSubmit={handleCreateAlert} className="bg-neutral-50 border border-neutral-200/70 rounded-2xl p-4 space-y-3">
             <h3 className="text-xs font-semibold text-neutral-700">New Alert</h3>
 
@@ -112,7 +118,7 @@ export const AlertsModal: React.FC<AlertsModalProps> = ({ onClose }) => {
             <div className="grid grid-cols-2 gap-2">
               <select
                 aria-label="Category"
-              value={category}
+                value={category}
                 onChange={(e) => setCategory(e.target.value)}
                 className="w-full text-xs border border-neutral-200 rounded-xl px-2.5 py-2 bg-white focus:outline-neutral-900 text-neutral-700"
               >
@@ -138,7 +144,18 @@ export const AlertsModal: React.FC<AlertsModalProps> = ({ onClose }) => {
               </select>
             </div>
 
-            <label className="block text-xs text-neutral-600">Date lost (optional)<input aria-label="Date lost" className="w-full mt-1 border rounded-lg p-2" type="date" value={dateLost} max={campusDate()} onChange={(e) => setDateLost(e.target.value)} /></label>
+            <label className="block text-xs text-neutral-600">
+              Date lost (optional)
+              <input
+                aria-label="Date lost"
+                className="w-full mt-1 border rounded-lg p-2 bg-white"
+                type="date"
+                value={dateLost}
+                max={campusDate()}
+                onChange={(e) => setDateLost(e.target.value)}
+              />
+            </label>
+
             {error && <p className="text-xs text-red-500">{error}</p>}
 
             <button
@@ -150,7 +167,6 @@ export const AlertsModal: React.FC<AlertsModalProps> = ({ onClose }) => {
             </button>
           </form>
 
-          {/* Active Alerts List */}
           <div>
             <h3 className="text-xs font-semibold text-neutral-500 mb-2">Active Alerts</h3>
 
@@ -170,7 +186,8 @@ export const AlertsModal: React.FC<AlertsModalProps> = ({ onClose }) => {
                     <div>
                       <p className="font-semibold text-neutral-900">{a.keywords || 'Any keyword'}</p>
                       <p className="text-[11px] text-neutral-400">
-                        {[a.category, a.location, a.dateLost && `Lost ${a.dateLost}`].filter(Boolean).join(' • ') || 'All categories'}
+                        {[a.category, a.location, a.dateLost && `Lost ${a.dateLost}`].filter(Boolean).join(' • ') ||
+                          'All categories'}
                       </p>
                     </div>
 

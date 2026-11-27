@@ -1,10 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { backend } from './backend';
-async function signIn(page:Page, name:string) {
+async function signIn(page:Page, api:Awaited<ReturnType<typeof backend>>, name:string) {
+ api.setOAuthEmail(`${name}@sjsu.edu`);
  await page.getByRole('button',{name:'Sign in',exact:true}).click();
- await page.getByLabel('SJSU email').fill(`${name}@sjsu.edu`);
- await page.getByLabel('Password').fill('correct-password');
- await page.getByRole('button',{name:'Sign in',exact:true}).last().click();
+ await page.getByRole('button',{name:'Continue with Google',exact:true}).click();
  await expect(page.getByRole('button',{name:'Account menu'})).toBeVisible();
 }
 async function signOut(page:Page) {
@@ -13,12 +12,11 @@ async function signOut(page:Page) {
  await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
 }
 
-test('setup and registration never invent an authenticated session',async ({page})=>{
+test('setup and sign-in never invent an authenticated session',async ({page})=>{
  await page.goto('/');
  await expect(page.getByRole('alert')).toContainText('Connect Supabase');
  await page.getByRole('button',{name:'Sign in',exact:true}).click();
- await page.getByLabel('SJSU email').fill('admin@sjsu.edu'); await page.getByLabel('Password').fill('anything');
- await page.getByRole('button',{name:'Sign in',exact:true}).last().click();
+ await page.getByRole('button',{name:'Continue with Google',exact:true}).click();
  await expect(page.getByRole('dialog')).toContainText('Connect Supabase');
  await expect(page.getByRole('button',{name:'Account menu'})).toHaveCount(0);
 });
@@ -28,21 +26,31 @@ test('Finder and Looker complete posting, alert matching, claim, chat, approval 
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  page.on('dialog',dialog=>dialog.accept());
  try {
- await page.goto('/');await signIn(page,'looker');
+ await page.goto('/');await signIn(page,api,'looker');
  await page.getByRole('button',{name:'Set match alert',exact:true}).click();
  await page.getByPlaceholder('Keywords (e.g. AirPods, Hydro Flask, keys)...').fill('blue bag');
  await page.getByRole('button',{name:'Add Alert'}).click();
  await expect(page.getByText('blue bag',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Close dialog'}).click(); await signOut(page);
- await signIn(page,'finder');await page.getByRole('button',{name:'Report Item',exact:true}).click();
+ await signIn(page,api,'finder');await page.getByRole('button',{name:'Report Item',exact:true}).click();
  await page.getByLabel('Item title').fill('Blue campus backpack');
  await page.getByLabel('Category',{exact:true}).selectOption('Bags & Backpacks');
  await page.getByLabel('Location found').selectOption('Diaz Compean Student Union');
  await page.getByLabel('Description',{exact:true}).fill('A blue bag with black straps and books inside.');
- await page.getByRole('button',{name:'Publish to Registry'}).click();
+ await page.getByRole('button',{name:'Review listing',exact:true}).click();
  await expect(page.getByRole('alert')).toContainText('Upload a photo');
  await page.getByPlaceholder('Or paste direct image URL...').fill('https://example.com/bag.jpg');
+ await page.getByRole('button',{name:'Review listing',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Review listing'})).toContainText('Blue campus backpack');
+ await expect(page.getByRole('heading',{name:'Blue campus backpack',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Edit details',exact:true}).click();
+ await expect(page.getByLabel('Item title')).toHaveValue('Blue campus backpack');
+ await page.getByRole('button',{name:'Review listing',exact:true}).click();
  await page.getByRole('button',{name:'Publish to Registry'}).click();
+ await expect(page.getByRole('status')).toContainText('published successfully');
+ await page.getByRole('button',{name:'View published listing',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Edit Listing'})).toBeVisible();
+ await page.getByRole('button',{name:'Close dialog'}).click();
  await expect(page.getByRole('heading',{name:'Blue campus backpack'})).toBeVisible();
  await page.getByRole('heading',{name:'Blue campus backpack'}).click();
  await page.getByRole('button',{name:'Edit Listing'}).click();
@@ -53,7 +61,7 @@ test('Finder and Looker complete posting, alert matching, claim, chat, approval 
  await expect(page.getByRole('heading',{name:'Blue campus backpack updated'}).last()).toBeVisible();
  await expect(page.getByRole('img',{name:'Blue campus backpack updated',exact:true}).last()).toHaveAttribute('src','https://example.com/updated-bag.jpg');
  await page.getByRole('button',{name:'Close dialog'}).click();
- await signOut(page);await signIn(page,'looker');
+ await signOut(page);await signIn(page,api,'looker');
  await page.getByRole('button',{name:'Notifications',exact:true}).click();
  await expect(page.getByText('Possible item match')).toBeVisible();
  await page.getByText('Possible item match').click();
@@ -67,7 +75,7 @@ test('Finder and Looker complete posting, alert matching, claim, chat, approval 
  await page.getByRole('button',{name:'Close chat'}).click();
  // The listing detail is still open beneath the chat.
  await page.getByRole('button',{name:'Close dialog'}).click();
- await signOut(page);await signIn(page,'finder');
+ await signOut(page);await signIn(page,api,'finder');
  await page.getByRole('heading',{name:'Blue campus backpack updated'}).click();
  await expect(page.getByText('Claims Received (1)')).toBeVisible();
  await expect(page.getByRole('button',{name:'Accept Claim'})).toBeDisabled();
@@ -81,25 +89,30 @@ test('Finder and Looker complete posting, alert matching, claim, chat, approval 
  await expect(page.getByRole('heading',{name:'Blue campus backpack updated'})).toHaveCount(0);
  await page.getByRole('button',{name:'My listings',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Blue campus backpack updated'}).last()).toBeVisible();
- await signOut(page);await signIn(page,'looker');
+ await signOut(page);await signIn(page,api,'looker');
  await page.getByRole('button',{name:'My claims',exact:true}).click();
  await page.getByRole('heading',{name:'Blue campus backpack updated'}).click();
  await expect(page.getByRole('heading',{name:'Your claims'})).toBeVisible();
  await expect(page.getByText('Accepted ·',{exact:false})).toBeVisible();
- await page.screenshot({path:'test-results/returned-item.png',fullPage:true});
  expect(errors).toEqual([]);
  } finally {await context.close();await api.close();}
 });
 
-test('registration requires SJSU email and shows verification without logging in',async ({browser})=>{
+test('sign-in modal has a single Continue with Google button and redirects to Google OAuth',async ({browser})=>{
  const api=await backend();const context=await browser.newContext();await api.attach(context);const page=await context.newPage();
  try {
  await page.goto('/');await page.getByRole('button',{name:'Sign in',exact:true}).click();
- await page.getByRole('button',{name:'New here? Create an account'}).click();
- await page.getByLabel('Full name').fill('New Spartan');await page.getByLabel('SJSU email').fill('new@example.com');await page.getByLabel('Password').fill('correct-password');
- await page.getByRole('button',{name:'Register and verify email'}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('@sjsu.edu');
- await page.getByLabel('SJSU email').fill('new@sjsu.edu');await page.getByRole('button',{name:'Register and verify email'}).click();
- await expect(page.getByRole('status')).toContainText('Check your SJSU inbox');await expect(page.getByRole('button',{name:'Account menu'})).toHaveCount(0);
+ const dialog=page.getByRole('dialog');
+ await expect(dialog.getByRole('textbox')).toHaveCount(0);
+ await expect(dialog.getByLabel('Password')).toHaveCount(0);
+ await expect(dialog.getByRole('button',{name:/create/i})).toHaveCount(0);
+ await expect(dialog.getByRole('button',{name:'Continue with Google',exact:true})).toHaveCount(1);
+ api.setOAuthEmail('new.spartan@sjsu.edu');
+ await dialog.getByRole('button',{name:'Continue with Google',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Account menu'})).toBeVisible();
+ expect(api.oauthRequests).toEqual([
+  {provider:'google',hd:'sjsu.edu',prompt:'select_account',redirectTo:'http://127.0.0.1:5173'},
+ ]);
  } finally {await context.close();await api.close();}
 });
 
@@ -108,7 +121,7 @@ test('reports, message/listing removal, account suspension/restoration and audit
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
  page.on('dialog',dialog=>dialog.accept(dialog.type()==='prompt'?'Reviewed misuse and supporting evidence':undefined));
  try {
- await page.goto('/');await signIn(page,'looker');
+ await page.goto('/');await signIn(page,api,'looker');
  await page.getByRole('heading',{name:'Silver laptop'}).click();
  await page.getByRole('button',{name:'Report violation or inaccurate listing'}).click();
  await page.getByRole('button',{name:'Submit Report'}).click();
@@ -118,7 +131,7 @@ test('reports, message/listing removal, account suspension/restoration and audit
  await expect(page.getByText('This message should be reviewed by an administrator',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Report message'}).click({force:true});
  await page.getByLabel('Reason',{exact:true}).fill('Inappropriate message');await page.getByRole('button',{name:'Submit Report'}).click();
- await page.getByRole('button',{name:'Close chat'}).click();await signOut(page);await signIn(page,'admin');
+ await page.getByRole('button',{name:'Close chat'}).click();await signOut(page);await signIn(page,api,'admin');
  await page.getByRole('button',{name:'Account menu'}).click();await page.getByRole('button',{name:'Admin Panel'}).click();
  await expect(page.getByRole('button',{name:'Reports (2)'})).toBeVisible();
  await page.getByText('By looker • Inappropriate message',{exact:true}).click();
@@ -141,7 +154,7 @@ test('reports, message/listing removal, account suspension/restoration and audit
  await row.getByRole('button',{name:'Restore',exact:true}).click();await expect(row.getByRole('button',{name:'Suspend',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Audit Log',exact:true}).click();
  for(const action of ['RESOLVE_REPORT','REMOVE_MESSAGE','REMOVE_LISTING','SUSPEND_USER','RESTORE_USER']) await expect(page.getByText(action+' on',{exact:false})).toBeVisible();
- await page.screenshot({path:'test-results/admin-audit.png',fullPage:true});expect(errors).toEqual([]);
+ expect(errors).toEqual([]);
  } finally {await context.close();await api.close();}
 });
 
@@ -181,25 +194,23 @@ test('database settings keep migration errors visible after saving a trailing-sl
  } finally { await context.close(); await api.close(); }
 });
 
-test('five wrong passwords lock sign-in even when the next password is correct', async ({browser}) => {
+test('non-SJSU Google accounts are rejected and error params are cleared from the URL', async ({browser}) => {
  const api=await backend(); const context=await browser.newContext(); await api.attach(context); const page=await context.newPage();
  try {
-  await page.goto('/'); await page.getByRole('button',{name:'Sign in',exact:true}).click();
-  await page.getByLabel('SJSU email').fill('looker@sjsu.edu'); await page.getByLabel('Password').fill('wrong-password');
-  for (let attempt=0;attempt<5;attempt++) {
-   await page.getByRole('button',{name:'Sign in',exact:true}).last().click();
-   await expect(page.getByRole('dialog').getByRole('alert')).toContainText(attempt===4?'Account locked for 15 minutes':'Invalid login credentials');
-  }
-  await page.getByLabel('Password').fill('correct-password'); await page.getByRole('button',{name:'Sign in',exact:true}).last().click();
-  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Account locked for 15 minutes');
+  api.setOAuthEmail('personal@gmail.com');
+  await page.goto('/');
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  await page.getByRole('button',{name:'Continue with Google',exact:true}).click();
+  await expect(page.getByRole('alert')).toContainText('@sjsu.edu');
   await expect(page.getByRole('button',{name:'Account menu'})).toHaveCount(0);
+  expect(new URL(page.url()).search).toBe('');
  } finally {await context.close();await api.close();}
 });
 
 test('an authenticated session restores after reload and expires after 30 minutes without activity', async ({browser}) => {
  const api=await backend(); const context=await browser.newContext(); await api.attach(context); const page=await context.newPage();
  try {
-  await page.clock.install(); await page.goto('/'); await signIn(page,'finder');
+  await page.clock.install(); await page.goto('/'); await signIn(page,api,'finder');
   await page.reload(); await expect(page.getByRole('button',{name:'Account menu'})).toBeVisible();
   await page.clock.fastForward(31*60*1000);
   await expect(page.getByRole('button',{name:'Sign in',exact:true})).toBeVisible();
@@ -224,9 +235,8 @@ test('mobile registry and sign-in fit a phone viewport', async ({browser}) => {
  try {
   await page.goto('/');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await signIn(page,'looker');
+  await signIn(page,api,'looker');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.screenshot({path:'test-results/mobile-registry.png',fullPage:true});
  } finally {await context.close();await api.close();}
 });
 
@@ -237,10 +247,11 @@ test('uploaded photos persist through posting and replacement on an existing lis
  const originalUrl=`data:image/png;base64,${original.toString('base64')}`;
  const replacementUrl=`data:image/png;base64,${replacement.toString('base64')}`;
  try {
-  await page.goto('/');await signIn(page,'finder');await page.getByRole('button',{name:'Report Item',exact:true}).click();
+  await page.goto('/');await signIn(page,api,'finder');await page.getByRole('button',{name:'Report Item',exact:true}).click();
   await page.getByLabel('Upload item photo').setInputFiles({name:'found.png',mimeType:'image/png',buffer:original});
   await expect(page.getByText('Photo attached',{exact:true})).toBeVisible();
   await page.getByLabel('Item title').fill('Found headphones');await page.getByLabel('Description',{exact:true}).fill('Black wireless headphones with a blue case');
+  await page.getByRole('button',{name:'Review listing',exact:true}).click();
   await page.getByRole('button',{name:'Publish to Registry'}).click();await page.getByRole('heading',{name:'Found headphones',exact:true}).click();
   await expect(page.getByRole('img',{name:'Found headphones',exact:true}).last()).toHaveAttribute('src',originalUrl);
   await page.getByRole('button',{name:'Edit Listing'}).click();
@@ -283,11 +294,11 @@ test('custom date bounds include older items, combine with other filters, and cl
 test('unsent ownership details do not carry over to another signed-in account', async ({browser}) => {
  const api=await backend();await api.seed();const context=await browser.newContext();await api.attach(context);const page=await context.newPage();
  try {
-  await page.goto('/');await signIn(page,'looker');
+  await page.goto('/');await signIn(page,api,'looker');
   await page.getByRole('button',{name:'Claims & Messages'}).click();
   await page.getByPlaceholder('Message finder...').fill('Private unsent ownership details');
   await page.getByRole('button',{name:'Close chat'}).click();await signOut(page);
-  await signIn(page,'finder');await page.getByRole('button',{name:'Claims & Messages'}).click();
+  await signIn(page,api,'finder');await page.getByRole('button',{name:'Claims & Messages'}).click();
   await expect(page.getByPlaceholder('Message looker...')).toHaveValue('');
   await expect(page.getByText('Private unsent ownership details',{exact:true})).toHaveCount(0);
  } finally {await context.close();await api.close();}

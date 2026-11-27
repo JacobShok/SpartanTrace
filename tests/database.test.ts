@@ -50,9 +50,10 @@ beforeAll(async () => {
 afterAll(async () => { await db?.close(); });
 
 describe('Supabase SQL workflows and authorization (real PostgreSQL engine)', () => {
- test('schema and upgrade migration can be applied repeatedly', async () => {
+ test('schema and upgrade migrations can be applied repeatedly', async () => {
   await db.exec(readFileSync('supabase/schema.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/202611170001_secure_workflows.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/202611260001_google_oauth_sessions.sql', 'utf8'));
  });
  test('only verified SJSU users get profiles; metadata cannot grant admin', async () => {
   expect(await count('profiles')).toBe(4);
@@ -198,32 +199,19 @@ describe('Supabase SQL workflows and authorization (real PostgreSQL engine)', ()
   await db.exec('RESET ROLE'); await db.query("UPDATE private.app_sessions SET last_activity=now()-interval '31 minutes' WHERE user_id=$1",[ids.other]);
   await as('other'); await expect(act('session')).rejects.toThrow(/expired/); await expect(act('create_alert',{keywords:'keys'})).rejects.toThrow(/expired/);
  });
- test('login gateway is server-only and blocks after five failed attempts', async () => {
-  await expect(db.query('SELECT public.login_begin($1)', ['finder@sjsu.edu'])).rejects.toThrow(/permission/);
-  await db.exec('RESET ROLE; SET ROLE service_role');
-  for (let i=0;i<5;i++) {
-   const begin=await db.query<{r:any}>('SELECT public.login_begin($1) r',['finder@sjsu.edu']);
-   const end=await db.query<{r:any}>('SELECT public.login_finish($1,$2,false) r',[ids.finder,begin.rows[0].r.attempt_id]);
-   expect(end.rows[0].r.error).toMatch(i===4 ? /locked/ : /Invalid/);
-  }
-  const locked=await db.query<{r:any}>('SELECT public.login_begin($1) r',['finder@sjsu.edu']); expect(locked.rows[0].r.error).toMatch(/locked/);
- });
- test('lockout expiry permits login; success requires a real new Auth session and resets counters', async () => {
-  await db.exec('RESET ROLE'); await db.query("UPDATE private.login_attempts SET locked_until=now()-interval '1 minute' WHERE user_id=$1",[ids.finder]);
-  await db.exec('SET ROLE service_role');
-  const begin=await db.query<{r:any}>('SELECT public.login_begin($1) r',['finder@sjsu.edu']);
-  const attempt=begin.rows[0].r.attempt_id;
-  await expect(db.query('SELECT public.login_finish($1,$2,true,$3)',[ids.finder,attempt,sessions.looker])).rejects.toThrow(/Invalid/);
-  await db.exec('RESET ROLE');
-  const sid='40000000-0000-0000-0000-000000000001'; await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[sid,ids.finder]);
-  await db.exec('SET ROLE service_role'); await db.query('SELECT public.login_finish($1,$2,true,$3)',[ids.finder,attempt,sid]);
-  await db.exec('RESET ROLE'); const state=await db.query<{failures:number}>('SELECT failures FROM private.login_attempts WHERE user_id=$1',[ids.finder]); expect(state.rows[0].failures).toBe(0);
- });
- test('native Auth tokens without a gateway session grant cannot use protected data', async () => {
+ test('fresh verified OAuth sessions activate on session sync; protected writes are blocked beforehand', async () => {
   await db.exec('RESET ROLE'); const sid='50000000-0000-0000-0000-000000000001';
   await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[sid,ids.finder]);
   await db.query("SELECT set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:ids.finder,session_id:sid})]); await db.exec('SET ROLE authenticated');
-  await expect(act('session')).rejects.toThrow(/active/); expect(await count('claims')).toBe(0);
+  await expect(act('create_alert',{keywords:'keys'})).rejects.toThrow(/active/); expect(await count('claims')).toBe(0);
+  expect((await act('session')).id).toBe(ids.finder);
+  await expect(act('create_alert',{keywords:'keys'})).resolves.toMatchObject({user_id:ids.finder});
+ });
+ test('stale auth sessions older than 30 minutes without an app grant cannot self-activate', async () => {
+  await db.exec('RESET ROLE'); const sid='50000000-0000-0000-0000-000000000002';
+  await db.query("INSERT INTO auth.sessions(id,user_id,created_at) VALUES($1,$2,now()-interval '31 minutes')",[sid,ids.finder]);
+  await db.query("SELECT set_config('request.jwt.claims',$1,false)",[JSON.stringify({sub:ids.finder,session_id:sid})]); await db.exec('SET ROLE authenticated');
+  await expect(act('session')).rejects.toThrow(/expired/);
  });
  test('alert matching combines keywords/category/location/date and deduplicates per pair', async () => {
   await as('looker');
@@ -247,19 +235,6 @@ describe('Supabase SQL workflows and authorization (real PostgreSQL engine)', ()
  test('public listing projection does not reveal Finder email; direct notification writes are forbidden', async () => {
   await as('anon'); await expect(db.query('SELECT finder_email FROM public.listings')).rejects.toThrow(/permission/);
   await as('looker'); await expect(db.query("INSERT INTO public.notifications(id,user_id,type,title,message,link_type,link_id) VALUES('forged',$1,'alert_match','forged','forged','listing','forged')",[ids.finder])).rejects.toThrow(/permission/);
- });
-
- test('server cancellation releases only its own login lease and does not add a failed password', async () => {
-  await as('looker');
-  await expect(db.query('SELECT public.login_cancel($1,$2)',[ids.finder,'forged'])).rejects.toThrow(/permission/);
-  await db.exec('RESET ROLE; SET ROLE service_role');
-  const first=await db.query<{r:any}>('SELECT public.login_begin($1) r',['finder@sjsu.edu']);
-  await db.query('SELECT public.login_cancel($1,$2)',[ids.finder,'wrong-ticket']);
-  const busy=await db.query<{r:any}>('SELECT public.login_begin($1) r',['finder@sjsu.edu']);expect(busy.rows[0].r.error).toMatch(/in progress/);
-  await db.query('SELECT public.login_cancel($1,$2)',[ids.finder,first.rows[0].r.attempt_id]);
-  const next=await db.query<{r:any}>('SELECT public.login_begin($1) r',['finder@sjsu.edu']);expect(next.rows[0].r.attempt_id).toBeTruthy();
-  await db.query('SELECT public.login_cancel($1,$2)',[ids.finder,next.rows[0].r.attempt_id]);
-  await db.exec('RESET ROLE');const state=await db.query<{failures:number}>('SELECT failures FROM private.login_attempts WHERE user_id=$1',[ids.finder]);expect(state.rows[0].failures).toBe(0);
  });
 
  test('logout revokes the database grant even while the signed Auth session still exists', async () => {

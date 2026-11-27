@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X, Database, CheckCircle, RefreshCw, ExternalLink } from 'lucide-react';
+import { X, Database, RefreshCw } from 'lucide-react';
 import { getSupabaseConfig, saveSupabaseConfig, clearSupabaseConfig } from '../lib/supabase';
 import { dbService } from '../services/db';
 
@@ -8,16 +8,13 @@ interface SupabaseModalProps {
   onConfigUpdated: () => void;
 }
 
+/** Modal for inspecting database readiness and saving browser-local Supabase credentials. */
 export const SupabaseModal: React.FC<SupabaseModalProps> = ({ onClose, onConfigUpdated }) => {
   const currentConfig = getSupabaseConfig();
   const [url, setUrl] = useState(currentConfig.url);
   const [key, setKey] = useState(currentConfig.key);
   const [error, setError] = useState('');
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'connected' | 'error'>('idle');
-
-  useEffect(() => {
-    checkConnection();
-  }, []);
 
   const checkConnection = async () => {
     setTestStatus('testing');
@@ -29,6 +26,10 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ onClose, onConfigU
     }
   };
 
+  useEffect(() => {
+    void checkConnection();
+  }, []);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -36,13 +37,16 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ onClose, onConfigU
     try {
       saveSupabaseConfig(url, key);
       const connected = await dbService.isSupabaseConnected();
-      if (connected) { window.location.reload(); return; }
+      if (connected) {
+        window.location.reload();
+        return;
+      }
       setTestStatus('error');
       setError('Connection failed or schema is outdated. Apply supabase/schema.sql and check the credentials.');
       onConfigUpdated();
-    } catch (error) {
+    } catch (err) {
       setTestStatus('error');
-      setError(error instanceof Error ? error.message : 'Could not save database settings.');
+      setError(err instanceof Error ? err.message : 'Could not save database settings.');
     }
   };
 
@@ -56,8 +60,12 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ onClose, onConfigU
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div role="dialog" aria-modal="true" aria-label="Database connection" className="relative bg-white rounded-3xl max-w-md w-full shadow-2xl border border-neutral-200 overflow-hidden my-auto max-h-[92vh] flex flex-col">
-        {/* Header */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Database connection"
+        className="relative bg-white rounded-3xl max-w-md w-full shadow-2xl border border-neutral-200 overflow-hidden my-auto max-h-[92vh] flex flex-col"
+      >
         <div className="px-6 py-5 border-b border-neutral-100 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Database className="w-4 h-4 text-neutral-800" />
@@ -72,9 +80,7 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ onClose, onConfigU
           </button>
         </div>
 
-        {/* Content */}
         <div className="overflow-y-auto p-6 space-y-5">
-          {/* Status banner */}
           <div
             className={`p-3.5 rounded-2xl border flex items-center justify-between text-xs ${
               testStatus === 'connected'
@@ -111,12 +117,9 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ onClose, onConfigU
             </button>
           </div>
 
-          {/* Form */}
           <form onSubmit={handleSave} className="space-y-3.5">
             <div>
-              <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                Project URL
-              </label>
+              <label className="block text-xs font-semibold text-neutral-700 mb-1">Project URL</label>
               <input
                 type="url"
                 placeholder="https://xyz.supabase.co"
@@ -157,8 +160,12 @@ export const SupabaseModal: React.FC<SupabaseModalProps> = ({ onClose, onConfigU
             </div>
           </form>
 
-          {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
-          {/* Setup notice */}
+          {error && (
+            <p role="alert" className="text-xs text-red-600">
+              {error}
+            </p>
+          )}
+
           <div className="bg-neutral-50 border border-neutral-100 rounded-2xl p-4 text-xs text-neutral-600 space-y-1.5">
             <p className="font-semibold text-neutral-900">Supabase Free Tier Setup</p>
             <p className="text-[11px] leading-relaxed">

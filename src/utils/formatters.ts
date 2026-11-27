@@ -1,27 +1,23 @@
+import { ListingStatus } from '../types';
+
+/** Formats an ISO timestamp into a short relative string (e.g., "5m ago", "Yesterday"). */
 export function formatRelativeTime(dateString: string): string {
   const now = new Date();
   const date = new Date(dateString);
-  const diffMs = now.getTime() - date.getTime();
-  const diffSec = Math.floor(diffMs / 1000);
+  const diffSec = Math.floor((now.getTime() - date.getTime()) / 1000);
   const diffMin = Math.floor(diffSec / 60);
   const diffHr = Math.floor(diffMin / 60);
   const diffDays = Math.floor(diffHr / 24);
 
-  if (diffSec < 60) {
-    return 'Just now';
-  } else if (diffMin < 60) {
-    return `${diffMin}m ago`;
-  } else if (diffHr < 24) {
-    return `${diffHr}h ago`;
-  } else if (diffDays === 1) {
-    return 'Yesterday';
-  } else if (diffDays < 7) {
-    return `${diffDays}d ago`;
-  } else {
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  }
+  if (diffSec < 60) return 'Just now';
+  if (diffMin < 60) return `${diffMin}m ago`;
+  if (diffHr < 24) return `${diffHr}h ago`;
+  if (diffDays === 1) return 'Yesterday';
+  if (diffDays < 7) return `${diffDays}d ago`;
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
+/** Formats a YYYY-MM-DD date string into a readable US date without timezone drift. */
 export function formatDate(dateString: string): string {
   try {
     const [year, month, day] = dateString.split('-');
@@ -39,6 +35,41 @@ export function formatDate(dateString: string): string {
   }
 }
 
+const STATUS_STYLES: Record<ListingStatus, { bg: string; dot: string; label: string }> = {
+  Available: {
+    bg: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    dot: 'bg-emerald-500',
+    label: 'Available',
+  },
+  Pending: {
+    bg: 'bg-amber-50 text-amber-800 border-amber-200',
+    dot: 'bg-amber-500',
+    label: 'In Review',
+  },
+  Claimed: {
+    bg: 'bg-blue-50 text-blue-800 border-blue-200',
+    dot: 'bg-blue-500',
+    label: 'Claimed',
+  },
+  Returned: {
+    bg: 'bg-neutral-100 text-neutral-600 border-neutral-200',
+    dot: 'bg-neutral-400',
+    label: 'Returned',
+  },
+};
+
+/** Returns badge colors and display label for a listing status. */
+export function getListingStatusStyle(status: ListingStatus) {
+  return (
+    STATUS_STYLES[status] || {
+      bg: 'bg-neutral-100 text-neutral-600 border-neutral-200',
+      dot: 'bg-neutral-400',
+      label: status,
+    }
+  );
+}
+
+/** Generates an inline SVG fallback image when an item photo fails to load. */
 export function getCampusPlaceholderImage(category?: string, title?: string): string {
   const cat = (category || 'Item').replace(/[^a-zA-Z0-9 &]/g, '');
   const label = (title || cat).replace(/[^a-zA-Z0-9 &]/g, '').slice(0, 26);

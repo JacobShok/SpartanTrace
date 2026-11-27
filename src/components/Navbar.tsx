@@ -5,7 +5,6 @@ import {
   MessageSquare,
   Bell,
   Shield,
-  User,
   LogOut,
   Database,
   X,
@@ -31,6 +30,7 @@ interface NavbarProps {
   onViewModeChange: (mode: 'all' | 'my-listings' | 'my-claims') => void;
 }
 
+/** Top navigation bar with search, report trigger, messages, notifications, and account menu. */
 export const Navbar: React.FC<NavbarProps> = ({
   searchTerm,
   onSearchChange,
@@ -53,7 +53,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     <header className="sticky top-0 z-30 bg-white border-b border-neutral-200/80">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-3 py-3 sm:h-16 sm:flex-nowrap sm:gap-6 sm:py-0">
-          {/* Authentic Spartan Campus Identity */}
           <div
             className="flex items-center gap-3 cursor-pointer shrink-0"
             onClick={() => {
@@ -80,7 +79,6 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
           </div>
 
-          {/* Clean Central Search Bar */}
           <div className="order-3 w-full min-w-0 relative flex items-center sm:order-none sm:flex-1 sm:max-w-lg">
             <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 pointer-events-none" />
             <input
@@ -101,9 +99,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </div>
 
-          {/* Action Navigation */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            {/* Primary Action Button */}
             <button
               aria-label="Report Item"
               onClick={onOpenPostModal}
@@ -113,11 +109,21 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span className="hidden sm:inline">Report Item</span>
             </button>
 
-            <button aria-label="Database connection" title="Database connection" onClick={onOpenSupabaseModal} className="p-2 text-neutral-500 hover:bg-neutral-100 rounded-xl"><Database className="w-4 h-4" /></button>
-            {/* Messages */}
+            <button
+              aria-label="Database connection"
+              title="Database connection"
+              onClick={onOpenSupabaseModal}
+              className="p-2 text-neutral-500 hover:bg-neutral-100 rounded-xl"
+            >
+              <Database className="w-4 h-4" />
+            </button>
+
             <button
               onClick={() => {
-                if (!isAuthenticated) { onOpenAuthModal(); return; }
+                if (!isAuthenticated) {
+                  onOpenAuthModal();
+                  return;
+                }
                 if (conversations.length > 0) {
                   openChatWithConversation(conversations[0].id);
                 } else {
@@ -133,9 +139,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </button>
 
-            {/* Notifications */}
             <button
-              onClick={() => isAuthenticated ? onOpenNotifications() : onOpenAuthModal()}
+              onClick={() => (isAuthenticated ? onOpenNotifications() : onOpenAuthModal())}
               className="relative p-2 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-100 rounded-xl transition-colors"
               title="Notifications"
             >
@@ -145,7 +150,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               )}
             </button>
 
-            {/* Profile Avatar / Menu */}
             <div className="relative">
               {isAuthenticated && user ? (
                 <button
@@ -164,7 +168,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               )}
 
-              {/* User Dropdown */}
               {showUserMenu && user && (
                 <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-neutral-200/90 py-1.5 z-50 animate-in fade-in-50 zoom-in-95 duration-100">
                   <div className="px-4 py-2.5 border-b border-neutral-100">

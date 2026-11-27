@@ -11,7 +11,7 @@ function healthyTransport(calls: {path: string; init?: RequestInit}[]): typeof f
   return async (input, init) => {
     const path = new URL(String(input)).pathname;
     calls.push({path,init});
-    if (path.endsWith('app_version')) return Response.json(3);
+    if (path.endsWith('app_version')) return Response.json(4);
     if (path.endsWith('/listings')) return Response.json([]);
     if (path.endsWith('/settings')) return Response.json({external:{google:true},disable_signup:false});
     return Response.json({error:'Unexpected endpoint'},{status:404});
@@ -45,6 +45,7 @@ test('deployment package is self-contained, reproducible, and excludes local con
     expect(Object.keys(prepared.manifest).sort()).toEqual([
       '202611170001_secure_workflows.sql',
       '202611260001_google_oauth_sessions.sql',
+      '202611270001_finder_delete_and_accept_claim.sql',
       'schema.sql',
     ]);
     for (const [name,metadata] of Object.entries(prepared.manifest)) {

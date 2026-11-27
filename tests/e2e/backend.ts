@@ -62,7 +62,7 @@ export async function backend() {
    await db.query("SELECT set_config('request.jwt.claims',$1,false)",[JSON.stringify(identity?.claims||{})]);
    await db.exec(`SET ROLE ${identity?'authenticated':'anon'}`);
    try {
-    if(url.pathname==='/rest/v1/rpc/app_version') return respond(3);
+    if(url.pathname==='/rest/v1/rpc/app_version') return respond(4);
     if(url.pathname==='/rest/v1/rpc/app_action') {
      const result=await db.query<{value:any}>('SELECT public.app_action($1,$2) AS value',[body.action,JSON.stringify(body.payload||{})]);
      return respond(result.rows[0].value);

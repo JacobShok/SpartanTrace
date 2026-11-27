@@ -54,6 +54,7 @@ describe('Supabase SQL workflows and authorization (real PostgreSQL engine)', ()
   await db.exec(readFileSync('supabase/schema.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/202611170001_secure_workflows.sql', 'utf8'));
   await db.exec(readFileSync('supabase/migrations/202611260001_google_oauth_sessions.sql', 'utf8'));
+  await db.exec(readFileSync('supabase/migrations/202611270001_finder_delete_and_accept_claim.sql', 'utf8'));
  });
  test('only verified SJSU users get profiles; metadata cannot grant admin', async () => {
   expect(await count('profiles')).toBe(4);
@@ -122,8 +123,7 @@ describe('Supabase SQL workflows and authorization (real PostgreSQL engine)', ()
   await as('finder'); expect(await count('messages')).toBe(3); expect(await count('notifications')).toBe(3);
   const convs=await act('conversations'); expect(convs.find((v:any)=>v.id===conversation.id).last_message).toBe('Can we meet at noon?');
  });
- test('accepting requires review, and only owner can change claim status', async () => {
-  await expect(act('claim_status',{id:claim.id,status:'Accepted'})).rejects.toThrow(/Pending/);
+ test('only owner can change claim status', async () => {
   await as('looker'); await expect(act('claim_status',{id:claim.id,status:'Accepted'})).rejects.toThrow(/cannot/);
   await expect(act('listing_status',{id:listing.id,status:'Pending'})).rejects.toThrow(/Finder/);
  });
@@ -244,6 +244,25 @@ describe('Supabase SQL workflows and authorization (real PostgreSQL engine)', ()
   await expect(act('create_alert',{keywords:'headphones'})).rejects.toThrow(/active/);
   expect(await count('notifications')).toBe(0);
   await act('logout'); // Logging out is also safe after the grant has expired.
+ });
+
+ test('finder can accept a claim directly from Available and delete their listing at any status', async () => {
+  await db.exec('RESET ROLE'); const fSid='60000000-0000-0000-0000-000000000001';
+  await db.query('INSERT INTO auth.sessions(id,user_id) VALUES($1,$2)',[fSid,ids.finder]);
+  sessions.finder=fSid;
+  await as('finder'); await act('session');
+  const direct = await act('create_listing',{...validListing(),title:'Silver water bottle',description:'Insulated bottle left in library'});
+  await as('looker');
+  const directClaim = await act('create_claim',{listingId:direct.id,proofDescription:'Has a blue Spartan sticker on the base'});
+  await expect(act('delete_listing',{id:direct.id})).rejects.toThrow(/Finder/);
+  await as('finder');
+  const accepted = await act('claim_status',{id:directClaim.claim.id,status:'Accepted'});
+  expect(accepted.status).toBe('Accepted');
+  const returned = await act('listing_status',{id:direct.id,status:'Returned',confirmed:true});
+  expect(returned.status).toBe('Returned');
+  await act('delete_listing',{id:direct.id});
+  expect(await count('listings',`id='${direct.id}'`)).toBe(0);
+  expect(await count('claims',`listing_id='${direct.id}'`)).toBe(0);
  });
 
 });

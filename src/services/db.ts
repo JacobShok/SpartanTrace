@@ -31,8 +31,12 @@ export async function assertDatabaseReady() {
   let check = schemaChecks.get(client);
   if (!check) {
     check = (async () => {
-      const { data, error } = await client.rpc('app_version');
-      if (error || data !== 3) {
+      let { data, error } = await client.rpc('app_version');
+      if (error && (error.code === 'PGRST301' || /jwt/i.test(error.message))) {
+        await client.auth.signOut({ scope: 'local' }).catch(() => undefined);
+        ({ data, error } = await client.rpc('app_version'));
+      }
+      if (error || data !== 4) {
         throw new Error('SpartanTrace database setup is incomplete. Open Database Settings for setup instructions.');
       }
     })();
@@ -121,7 +125,7 @@ export const dbService = {
   async isSupabaseConnected(): Promise<boolean> {
     try {
       const { data, error } = await requireClient().rpc('app_version');
-      return !error && data === 3;
+      return !error && data === 4;
     } catch {
       return false;
     }
@@ -186,6 +190,10 @@ export const dbService = {
     returnDetails?: { confirmedBy: string }
   ): Promise<Listing> {
     return action('listing_status', { id, status, confirmed: Boolean(returnDetails?.confirmedBy) });
+  },
+
+  async deleteListing(id: string): Promise<void> {
+    await action('delete_listing', { id });
   },
 
   async getClaimsForListing(listingId: string): Promise<Claim[]> {

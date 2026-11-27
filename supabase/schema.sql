@@ -373,6 +373,13 @@ BEGIN
    END LOOP;
   END IF;
   RETURN to_jsonb(l);
+ ELSIF action='delete_listing' THEN
+  SELECT * INTO l FROM public.listings WHERE id=target FOR UPDATE;
+  IF l.id IS NULL OR l.finder_id<>me.id OR l.is_removed THEN RAISE EXCEPTION 'Only the Finder can delete this listing'; END IF;
+  DELETE FROM public.notifications
+  WHERE (link_type='listing' AND link_id=l.id)
+     OR (link_type='conversation' AND link_id IN (SELECT id FROM public.conversations WHERE listing_id=l.id));
+  DELETE FROM public.listings WHERE id=l.id;
  ELSIF action='create_claim' THEN
   SELECT * INTO l FROM public.listings WHERE id=payload->>'listingId' FOR UPDATE;
   IF l.id IS NULL OR l.is_removed OR l.status<>'Available' OR l.finder_id=me.id THEN RAISE EXCEPTION 'You can claim only another Finder''s Available item'; END IF;
@@ -388,7 +395,6 @@ BEGIN
   SELECT * INTO l FROM public.listings WHERE id=(SELECT listing_id FROM public.claims WHERE id=target) FOR UPDATE;
   SELECT * INTO c FROM public.claims WHERE id=target FOR UPDATE;
   IF c.id IS NULL OR l.finder_id<>me.id OR l.is_removed OR l.status NOT IN ('Available','Pending') OR c.status<>'Pending' OR new_status NOT IN ('Accepted','Rejected') THEN RAISE EXCEPTION 'This claim cannot be changed'; END IF;
-  IF new_status='Accepted' AND l.status<>'Pending' THEN RAISE EXCEPTION 'Set the listing to Pending while reviewing before accepting a claimant'; END IF;
   UPDATE public.claims SET status=new_status,updated_at=stamp WHERE id=target RETURNING * INTO c;
   SELECT * INTO v FROM public.conversations WHERE claim_id=c.id;
   PERFORM private.notify(c.claimant_id,CASE WHEN new_status='Accepted' THEN 'claim_accepted' ELSE 'claim_rejected' END,'Claim ' || lower(new_status),l.title,'conversation',v.id);
@@ -503,7 +509,7 @@ REVOKE ALL ON FUNCTION public.app_action(text,jsonb) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.app_action(text,jsonb) TO authenticated;
 -- Revoke PUBLIC defaults on newly defined private functions as well.
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA private FROM PUBLIC;
-CREATE OR REPLACE FUNCTION public.app_version() RETURNS integer LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT 3 $$;
+CREATE OR REPLACE FUNCTION public.app_version() RETURNS integer LANGUAGE sql IMMUTABLE SET search_path='' AS $$ SELECT 4 $$;
 REVOKE ALL ON FUNCTION public.app_version() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.app_version() TO anon,authenticated;
 

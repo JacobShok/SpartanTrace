@@ -5,14 +5,14 @@ SpartanTrace uses Supabase (PostgreSQL and Auth) as its backend.
 ## 1. Apply the Database Schema
 
 - **New project:** Run `supabase/schema.sql` in the Supabase SQL Editor.
-- **Existing v2 project upgrade:** Run `supabase/migrations/202611260001_google_oauth_sessions.sql` in the SQL Editor or via Supabase CLI:
+- **Existing v3 project upgrade:** Run `supabase/migrations/202611270001_finder_delete_and_accept_claim.sql` in the SQL Editor or via Supabase CLI:
 
 ```sh
 npx supabase login
-npx supabase db query --remote=YOUR_PROJECT_REF --file supabase/migrations/202611260001_google_oauth_sessions.sql --yes
+npx supabase db query --remote=YOUR_PROJECT_REF --file supabase/migrations/202611270001_finder_delete_and_accept_claim.sql --yes
 ```
 
-The app checks `app_version()` on startup and requires schema version 3.
+The app checks `app_version()` on startup and requires schema version 4.
 
 ## 2. Configure Google & SJSU Okta Sign-In
 

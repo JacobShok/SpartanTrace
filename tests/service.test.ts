@@ -8,7 +8,7 @@ test('missing configuration never creates a local success', async () => {
  await expect(dbService.getListings()).rejects.toThrow(/Connect Supabase/);
 });
 test('PostgREST errors propagate, rather than silently saving browser data', async () => {
- fake.client = {rpc: vi.fn().mockResolvedValueOnce({data:3,error:null}).mockResolvedValue({data:null,error:{message:'row-level security denied'}})};
+ fake.client = {rpc: vi.fn().mockResolvedValueOnce({data:4,error:null}).mockResolvedValue({data:null,error:{message:'row-level security denied'}})};
  await expect(action('create_claim',{})).rejects.toThrow(/security denied/);
  expect(fake.client.rpc).toHaveBeenCalledWith('app_action',{action:'create_claim',payload:{}});
 });
@@ -17,7 +17,7 @@ test('nested API responses map to the app model', () => {
 });
 
 test('an old schema cannot look like a working empty registry; setup can be retried', async () => {
- fake.client = {rpc: vi.fn().mockResolvedValueOnce({data:null,error:{message:'missing app_version'}}).mockResolvedValueOnce({data:3,error:null}),from:vi.fn()};
+ fake.client = {rpc: vi.fn().mockResolvedValueOnce({data:null,error:{message:'missing app_version'}}).mockResolvedValueOnce({data:4,error:null}),from:vi.fn()};
  await expect(dbService.getListings()).rejects.toThrow(/setup is incomplete/);
  expect(fake.client.from).not.toHaveBeenCalled();
  const { assertDatabaseReady } = await import('../src/services/db');

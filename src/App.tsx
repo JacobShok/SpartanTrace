@@ -67,10 +67,12 @@ export const App: React.FC = () => {
     contentSnippet: string;
   } | null>(null);
 
-  const fetchListings = useCallback(async () => {
-    setIsLoading(true);
+  const fetchListings = useCallback(async (silent = false) => {
+    if (!silent) {
+      setIsLoading(true);
+      setLoadError('');
+    }
     const request = ++requestId.current;
-    setLoadError('');
 
     try {
       const { dateFrom, dateTo } =
@@ -99,14 +101,15 @@ export const App: React.FC = () => {
 
       if (request === requestId.current) {
         setListings(processed);
+        setLoadError('');
       }
     } catch (error) {
       if (request === requestId.current) {
-        setListings([]);
+        if (!silent) setListings([]);
         setLoadError(error instanceof Error ? error.message : 'Could not load listings.');
       }
     } finally {
-      if (request === requestId.current) {
+      if (request === requestId.current && !silent) {
         setIsLoading(false);
       }
     }
@@ -114,7 +117,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void fetchListings();
-    const timer = setInterval(() => void fetchListings(), 30000);
+    const timer = setInterval(() => void fetchListings(true), 30000);
     return () => clearInterval(timer);
   }, [fetchListings]);
 
@@ -427,6 +430,11 @@ export const App: React.FC = () => {
                 .then((l) => setSelectedListing(l))
                 .catch((e) => setLoadError(e.message));
             }
+          }}
+          onListingDeleted={() => {
+            setSelectedListing(null);
+            setPublishedListing((prev) => (prev?.id === selectedListing.id ? null : prev));
+            void fetchListings();
           }}
         />
       )}

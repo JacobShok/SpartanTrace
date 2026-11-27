@@ -22,7 +22,7 @@ export async function checkSupabase(url: string, key: string, _origin = 'http://
   };
   await run('Database schema', async () => {
     const { response, body } = await probe('/rest/v1/rpc/app_version');
-    return { ok: response.ok && body === 3, status: response.status, detail: response.ok && body === 3 ? 'Workflow schema version 3 is installed.' : 'Apply supabase/schema.sql, or supabase/migrations/202611260001_google_oauth_sessions.sql for an existing v2 installation.' };
+    return { ok: response.ok && body === 4, status: response.status, detail: response.ok && body === 4 ? 'Workflow schema version 4 is installed.' : 'Apply supabase/schema.sql, or supabase/migrations/202611270001_finder_delete_and_accept_claim.sql for an existing v3 installation.' };
   });
   await run('Public listings', async () => {
     const { response } = await probe('/rest/v1/listings?select=id&limit=0');

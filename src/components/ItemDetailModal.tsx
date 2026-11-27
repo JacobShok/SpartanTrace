@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { X, MapPin, AlertTriangle, MessageCircle, Edit3, Clock, ShieldCheck } from 'lucide-react';
+import { X, MapPin, AlertTriangle, MessageCircle, Edit3, Trash2, Clock, ShieldCheck } from 'lucide-react';
 import { Listing, Claim } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { useChat } from '../context/ChatContext';
+import { useNotifications } from '../context/NotificationContext';
 import { dbService } from '../services/db';
 import { formatDate, formatRelativeTime, getCampusPlaceholderImage, getListingStatusStyle } from '../utils/formatters';
 
@@ -13,6 +14,7 @@ interface ItemDetailModalProps {
   onOpenEditModal: (listing: Listing) => void;
   onOpenReportModal: (type: 'listing' | 'user', id: string, ownerId: string, ownerName: string, snippet: string) => void;
   onListingUpdated: () => void;
+  onListingDeleted?: () => void;
 }
 
 /**
@@ -27,12 +29,15 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   onOpenEditModal,
   onOpenReportModal,
   onListingUpdated,
+  onListingDeleted,
 }) => {
   const { user } = useAuth();
-  const { openChatForClaim } = useChat();
+  const { openChatForClaim, openChatWithConversation, refreshConversations, conversations } = useChat();
+  const { refreshNotifications } = useNotifications();
 
   const [claimError, setClaimError] = useState('');
   const [claims, setClaims] = useState<Claim[]>([]);
+  const [loadingClaims, setLoadingClaims] = useState(false);
   const [statusActionLoading, setStatusActionLoading] = useState(false);
 
   const isOwner = Boolean(user && listing && user.id === listing.finderId);
@@ -44,19 +49,23 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
       setClaimError('');
     } catch (error) {
       setClaimError(error instanceof Error ? error.message : 'Could not load claims.');
+    } finally {
+      setLoadingClaims(false);
     }
   };
 
   useEffect(() => {
     if (!listing || !user) {
       setClaims([]);
+      setLoadingClaims(false);
       return;
     }
 
+    setLoadingClaims(true);
     void loadClaims();
     const timer = setInterval(() => void loadClaims(), 5000);
     return () => clearInterval(timer);
-  }, [listing?.id, user?.id, listing?.status]);
+  }, [listing?.id, user?.id, listing?.status, conversations.length]);
 
   if (!listing) return null;
 
@@ -81,14 +90,47 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
   };
 
   const handleClaimStatusChange = async (claimId: string, newStatus: 'Accepted' | 'Rejected') => {
+    if (statusActionLoading) return;
+    setStatusActionLoading(true);
+    setClaimError('');
     try {
       await dbService.updateClaimStatus(claimId, newStatus);
       onListingUpdated();
       await loadClaims();
+      void refreshConversations();
+      void refreshNotifications();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to update claim');
+      setClaimError(err instanceof Error ? err.message : 'Failed to update claim.');
+    } finally {
+      setStatusActionLoading(false);
     }
   };
+
+  const handleDeleteListing = async () => {
+    if (!isOwner || statusActionLoading) return;
+    if (!window.confirm('Delete this listing permanently? This will remove the listing and any claims or conversations for it.')) {
+      return;
+    }
+    setStatusActionLoading(true);
+    setClaimError('');
+    try {
+      await dbService.deleteListing(listing.id);
+      onClose();
+      onListingDeleted?.();
+      void refreshConversations();
+      void refreshNotifications();
+    } catch (err) {
+      setClaimError(err instanceof Error ? err.message : 'Failed to delete listing.');
+    } finally {
+      setStatusActionLoading(false);
+    }
+  };
+
+  const activeClaim = claims.find((c) => c.status !== 'Rejected');
+  const existingConversation = user
+    ? conversations.find((c) => c.listingId === listing.id && c.claimantId === user.id)
+    : undefined;
+  const hasSubmittedClaim = Boolean(activeClaim || (claims.length === 0 && existingConversation));
 
   const statusBadge = getListingStatusStyle(listing.status);
   const nextStatusActions =
@@ -172,40 +214,67 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
           {!isOwner && (
             <div className="pt-2 flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-neutral-100">
               <div className="text-[11px] text-neutral-500">
-                To claim, describe proof of ownership only the true owner would know.
+                {hasSubmittedClaim
+                  ? 'You have already submitted an ownership claim for this item.'
+                  : 'To claim, describe proof of ownership only the true owner would know.'}
               </div>
 
-              <button
-                onClick={() => onOpenClaimModal(listing)}
-                disabled={listing.status !== 'Available' || claims.some((c) => c.status !== 'Rejected')}
-                className="w-full sm:w-auto px-5 py-2.5 bg-sjsu-600 hover:bg-sjsu-700 disabled:bg-neutral-200 text-white font-bold text-xs rounded-xl shadow-xs transition-colors shrink-0 flex items-center justify-center gap-2"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>
-                  {claims.some((c) => c.status !== 'Rejected')
-                    ? 'Claim already submitted'
-                    : listing.status === 'Available'
-                    ? 'Submit Ownership Claim'
-                    : 'Claims closed'}
-                </span>
-              </button>
+              {hasSubmittedClaim ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (activeClaim) {
+                      void openChatForClaim(activeClaim.id);
+                    } else if (existingConversation) {
+                      void openChatWithConversation(existingConversation.id);
+                    }
+                  }}
+                  className="w-full sm:w-auto px-5 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs rounded-xl shadow-xs transition-colors shrink-0 flex items-center justify-center gap-2"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>Open Chat</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => onOpenClaimModal(listing)}
+                  disabled={loadingClaims || listing.status !== 'Available'}
+                  className="w-full sm:w-auto px-5 py-2.5 bg-sjsu-600 hover:bg-sjsu-700 disabled:bg-neutral-200 text-white font-bold text-xs rounded-xl shadow-xs transition-colors shrink-0 flex items-center justify-center gap-2"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>
+                    {listing.status === 'Available' ? 'Submit Ownership Claim' : 'Claims closed'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
 
           {isOwner && (
             <div className="pt-3 border-t border-neutral-100 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold text-neutral-700 uppercase tracking-wider">
                   Finder Controls
                 </span>
-                <button
-                  disabled={listing.status === 'Returned'}
-                  onClick={() => onOpenEditModal(listing)}
-                  className="text-xs font-semibold text-sjsu-600 hover:text-sjsu-700 flex items-center gap-1 disabled:opacity-50"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Edit Listing</span>
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    disabled={listing.status === 'Returned' || statusActionLoading}
+                    onClick={() => onOpenEditModal(listing)}
+                    className="text-xs font-semibold text-sjsu-600 hover:text-sjsu-700 flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Edit Listing</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={statusActionLoading}
+                    onClick={handleDeleteListing}
+                    className="text-xs font-semibold text-red-600 hover:text-red-700 flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Listing</span>
+                  </button>
+                </div>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
@@ -247,20 +316,17 @@ export const ItemDetailModal: React.FC<ItemDetailModalProps> = ({
                           {claim.status === 'Pending' && listing.status !== 'Returned' && (
                             <>
                               <button
-                                disabled={listing.status !== 'Pending'}
-                                title={
-                                  listing.status !== 'Pending'
-                                    ? 'Set listing to Pending to review claims first'
-                                    : 'Accept this claimant'
-                                }
+                                disabled={statusActionLoading || (listing.status !== 'Available' && listing.status !== 'Pending')}
+                                title="Accept this claimant"
                                 onClick={() => handleClaimStatusChange(claim.id, 'Accepted')}
                                 className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold"
                               >
                                 Accept Claim
                               </button>
                               <button
+                                disabled={statusActionLoading}
                                 onClick={() => handleClaimStatusChange(claim.id, 'Rejected')}
-                                className="px-3 py-1 bg-neutral-200 hover:bg-neutral-300 text-neutral-700 rounded-lg text-xs font-semibold"
+                                className="px-3 py-1 bg-neutral-200 hover:bg-neutral-300 disabled:opacity-50 text-neutral-700 rounded-lg text-xs font-semibold"
                               >
                                 Reject
                               </button>

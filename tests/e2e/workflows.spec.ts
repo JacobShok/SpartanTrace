@@ -73,13 +73,18 @@ test('Finder and Looker complete posting, alert matching, claim, chat, approval 
  await page.locator('form').last().getByRole('button').click();
  await expect(page.getByText('Can we meet at the library?',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Close chat'}).click();
- // The listing detail is still open beneath the chat.
+ // The listing detail is still open beneath the chat and now offers Open Chat.
+ await expect(page.getByRole('button',{name:'Submit Ownership Claim'})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Open Chat'})).toBeVisible();
  await page.getByRole('button',{name:'Close dialog'}).click();
+ await page.getByRole('heading',{name:'Blue campus backpack updated'}).click();
+ await expect(page.getByRole('button',{name:'Open Chat'})).toBeVisible();
+ await page.getByRole('button',{name:'Open Chat'}).click();
+ await expect(page.getByText('Can we meet at the library?',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Close chat'}).click();
  await signOut(page);await signIn(page,api,'finder');
  await page.getByRole('heading',{name:'Blue campus backpack updated'}).click();
  await expect(page.getByText('Claims Received (1)')).toBeVisible();
- await expect(page.getByRole('button',{name:'Accept Claim'})).toBeDisabled();
- await page.getByRole('button',{name:'Review claims (Pending)'}).click();
  await expect(page.getByRole('button',{name:'Accept Claim'})).toBeEnabled();
  await page.getByRole('button',{name:'Accept Claim'}).click();
  await page.getByRole('button',{name:'Confirm item returned'}).click();
@@ -288,6 +293,23 @@ test('custom date bounds include older items, combine with other filters, and cl
   await expect(page.getByRole('combobox',{name:'Filter by campus location'})).toHaveValue('Engineering Building (ENG)');
   await page.getByRole('combobox',{name:'Filter by campus location'}).selectOption('Duncan Hall (DH)');
   await expect(page.getByRole('heading',{name:'Silver laptop'})).toBeVisible();
+ } finally {await context.close();await api.close();}
+});
+
+test('finder can delete their own listing anytime while non-owners cannot', async ({browser}) => {
+ const api=await backend();await api.seed();const context=await browser.newContext();await api.attach(context);const page=await context.newPage();
+ page.on('dialog',dialog=>dialog.accept());
+ try {
+  await page.goto('/');await signIn(page,api,'looker');
+  await page.getByRole('heading',{name:'Silver laptop'}).click();
+  await expect(page.getByRole('button',{name:'Delete Listing'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Close dialog'}).click();
+  await signOut(page);await signIn(page,api,'finder');
+  await page.getByRole('heading',{name:'Silver laptop'}).click();
+  await page.getByRole('button',{name:'Delete Listing'}).click();
+  await expect(page.getByRole('heading',{name:'Silver laptop'})).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading',{name:'Silver laptop'})).toHaveCount(0);
  } finally {await context.close();await api.close();}
 });
 
